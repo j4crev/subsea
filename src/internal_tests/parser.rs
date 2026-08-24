@@ -355,6 +355,57 @@ fn parses_hex_literals_in_integer_contexts() {
 }
 
 #[test]
+fn parses_binary_literals_in_integer_contexts() {
+    let program = parse(vec![
+        Token::Mem,
+        tid("buffer"),
+        Token::Colon,
+        tid("u8"),
+        Token::LParen,
+        tnum("0b100000"),
+        Token::RParen,
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        treg("rax"),
+        Token::Equals,
+        tnum("0b101010"),
+        tid("linux"),
+        tlocal("print"),
+        tnum("0b101010"),
+        tid("linux"),
+        tlocal("exit"),
+        tnum("0b11111111"),
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    assert!(matches!(
+        program.memory[0],
+        MemoryDeclaration::Buffer { count: 32, .. }
+    ));
+    assert!(matches!(
+        program.labels[0].instructions[0],
+        Instruction::Assign {
+            value: AssignmentValue::Operand(Operand::Immediate(42)),
+            ..
+        }
+    ));
+    assert!(matches!(
+        program.labels[0].instructions[1],
+        Instruction::Print { ref parts }
+            if parts == &vec![PrintPart::FormattedOperand {
+                format: PrintFormat::SignedDecimal(MemoryWidth::I64),
+                operand: Operand::Immediate(42),
+            }]
+    ));
+    assert_eq!(
+        program.labels[0].instructions[2],
+        Instruction::Exit { code: 255 }
+    );
+}
+
+#[test]
 fn rejects_string_binding_as_operand() {
     let mut tokens = empty_main_prefix();
     tokens.extend([

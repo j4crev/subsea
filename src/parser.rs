@@ -2381,7 +2381,11 @@ fn parse_signed_integer(value: &str, negative: bool) -> Result<i128, ()> {
 }
 
 fn parse_integer_value(value: &str, negative: bool) -> Result<i128, ()> {
-    let parsed = if value.starts_with("0x") || value.starts_with("0X") {
+    let parsed = if value.starts_with("0x")
+        || value.starts_with("0X")
+        || value.starts_with("0b")
+        || value.starts_with("0B")
+    {
         i128::try_from(parse_unsigned_integer(value)?).map_err(|_| ())?
     } else {
         value.parse::<i128>().map_err(|_| ())?
@@ -2400,6 +2404,11 @@ fn parse_unsigned_integer(value: &str) -> Result<u128, ()> {
         .or_else(|| value.strip_prefix("0X"))
     {
         u128::from_str_radix(hex, 16).map_err(|_| ())
+    } else if let Some(binary) = value
+        .strip_prefix("0b")
+        .or_else(|| value.strip_prefix("0B"))
+    {
+        u128::from_str_radix(binary, 2).map_err(|_| ())
     } else {
         value.parse::<u128>().map_err(|_| ())
     }
@@ -2419,6 +2428,12 @@ fn parse_integer_value_for_width(
         .or_else(|| value.strip_prefix("0X"))
     {
         let parsed = u64::from_str_radix(hex, 16).map_err(|_| ())?;
+        Ok(parsed as i128)
+    } else if let Some(binary) = value
+        .strip_prefix("0b")
+        .or_else(|| value.strip_prefix("0B"))
+    {
+        let parsed = u64::from_str_radix(binary, 2).map_err(|_| ())?;
         Ok(parsed as i128)
     } else {
         parse_integer_value(value, false)

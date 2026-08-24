@@ -440,12 +440,22 @@ fn prefixed_equals(chars: &mut Peekable<Chars<'_>>, token: Token) -> Option<Toke
 fn lex_number(first: char, chars: &mut Peekable<Chars<'_>>) -> Result<Token, String> {
     let mut num_str = String::from(first);
 
-    if first == '0' && matches!(chars.peek(), Some('x' | 'X')) {
-        num_str.push(chars.next().unwrap());
+    if first == '0' && matches!(chars.peek(), Some('x' | 'X' | 'b' | 'B')) {
+        let prefix = chars.next().unwrap();
+        num_str.push(prefix);
+        let radix_name = match prefix {
+            'x' | 'X' => "hexadecimal",
+            'b' | 'B' => "binary",
+            _ => unreachable!(),
+        };
 
         let mut has_digits = false;
         while let Some(&c) = chars.peek() {
-            if c.is_ascii_hexdigit() {
+            if match prefix {
+                'x' | 'X' => c.is_ascii_hexdigit(),
+                'b' | 'B' => matches!(c, '0' | '1'),
+                _ => unreachable!(),
+            } {
                 has_digits = true;
                 num_str.push(chars.next().unwrap());
             } else {
@@ -454,7 +464,7 @@ fn lex_number(first: char, chars: &mut Peekable<Chars<'_>>) -> Result<Token, Str
         }
 
         if !has_digits {
-            return Err(String::from("Expected hexadecimal digits after 0x"));
+            return Err(format!("Expected {radix_name} digits after 0{prefix}"));
         }
 
         return Ok(Token::NumberLiteral(num_str));

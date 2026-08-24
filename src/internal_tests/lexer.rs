@@ -110,6 +110,14 @@ fn lexes_hex_number_literal() {
 }
 
 #[test]
+fn lexes_binary_number_literal() {
+    assert_eq!(
+        lex_one("0b11010").unwrap(),
+        Some(Token::NumberLiteral(s("0b11010")))
+    );
+}
+
+#[test]
 fn lexes_comparison_operators() {
     for (source, token) in [
         ("==", Token::EqualsEquals),
