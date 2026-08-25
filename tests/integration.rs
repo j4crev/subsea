@@ -270,50 +270,6 @@ fn aarch_diagnostic_rejects_x86_register_with_source_location() {
 }
 
 #[test]
-fn aarch_diagnostic_rejects_x86_inline_assembly_with_source_location() {
-    let _guard = CLI_LOCK.lock().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
-        .args([
-            "emit-asm",
-            "--target",
-            "aarch",
-            "tests/fixtures/aarch_inline_x86.ss",
-        ])
-        .output()
-        .expect("failed to start subsea");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(
-        stderr.contains("aarch_inline_x86.ss:2:3"),
-        "stderr:\n{stderr}"
-    );
-    assert!(stderr.contains("x86 inline assembly cannot be used with target aarch"));
-}
-
-#[test]
-fn aarch_lowering_diagnostic_includes_source_location() {
-    let _guard = CLI_LOCK.lock().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
-        .args([
-            "emit-asm",
-            "--target",
-            "aarch",
-            "tests/fixtures/aarch_unsupported.ss",
-        ])
-        .output()
-        .expect("failed to start subsea");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(
-        stderr.contains("aarch_unsupported.ss:2:3"),
-        "stderr:\n{stderr}"
-    );
-    assert!(stderr.contains("x86 inline assembly cannot be used with target aarch"));
-}
-
-#[test]
 fn aarch_backend_diagnostic_includes_source_location() {
     let _guard = CLI_LOCK.lock().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_subsea"))

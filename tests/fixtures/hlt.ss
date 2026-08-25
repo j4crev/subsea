@@ -1,5 +1,5 @@
 main: {
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }

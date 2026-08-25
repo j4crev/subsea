@@ -14,6 +14,12 @@ pub(crate) fn instruction(asm: &mut String, text: impl Display) {
     let _ = writeln!(asm, "  {text}");
 }
 
+pub(crate) fn inline_block(asm: &mut String, text: &str) {
+    for line in text.lines() {
+        let _ = writeln!(asm, "  {line}");
+    }
+}
+
 pub(crate) fn mov(asm: &mut String, dst: impl Display, src: impl Display) {
     instruction(asm, format_args!("mov {dst}, {src}"));
 }

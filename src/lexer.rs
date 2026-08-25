@@ -129,6 +129,18 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
             }
         }
         Some(',') => Some(Token::Comma),
+        Some('`') => {
+            let mut value = String::new();
+            for next_char in chars.by_ref() {
+                if next_char == '`' {
+                    return Ok(Some(Token::RawText(value)));
+                }
+
+                value.push(next_char);
+            }
+
+            return Err(String::from("Unterminated raw text block"));
+        }
         Some('"') => {
             let mut value = String::new();
             while let Some(next_char) = chars.next() {
@@ -153,6 +165,7 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
             let s = lex_ident_after(c, chars);
 
             match s.as_str() {
+                "asm" => Some(Token::Asm),
                 "if" => Some(Token::If),
                 "i" => prefixed_integer_operator(
                     chars,

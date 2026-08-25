@@ -259,10 +259,7 @@ fn lower_instruction(
                 len: lower_operand(len),
             }))
         }
-        Instruction::InlineAsm { architecture, text } => Ok(ir::Instruction::InlineAsm {
-            architecture: *architecture,
-            text: text.clone(),
-        }),
+        Instruction::InlineAsm { text } => Ok(ir::Instruction::InlineAsm { text: text.clone() }),
         Instruction::Pop { dst } => Ok(ir::Instruction::Pop {
             dst: lower_operand(dst),
         }),

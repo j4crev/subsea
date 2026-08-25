@@ -356,7 +356,7 @@ fn imported_library_compiles_through_a_consumer() {
     std::fs::write(
         &source,
         format!(
-            "import debug_write from {:?}\n\nmain: {{\n  rsi = 0\n  rdx = 0\n  call debug_write\n.hang:\n  asm.x86 \"hlt\"\n  jmp .hang\n}}\n",
+            "import debug_write from {:?}\n\nmain: {{\n  rsi = 0\n  rdx = 0\n  call debug_write\n.hang:\n  asm `hlt`\n  jmp .hang\n}}\n",
             library.to_string_lossy()
         ),
     )

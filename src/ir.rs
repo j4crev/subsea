@@ -1,6 +1,5 @@
 use crate::ast::{
-    BitwiseUnaryOp, CompareOp, ExprOp, FloatMathOp, InlineAsmArchitecture, IntrinsicOp, MathOp,
-    MemoryWidth, PairBinaryOp,
+    BitwiseUnaryOp, CompareOp, ExprOp, FloatMathOp, IntrinsicOp, MathOp, MemoryWidth, PairBinaryOp,
 };
 
 #[derive(Debug, PartialEq, Clone)]
@@ -152,7 +151,6 @@ pub enum Instruction {
     },
     Syscall,
     InlineAsm {
-        architecture: InlineAsmArchitecture,
         text: String,
     },
     Runtime(RuntimeOperation),

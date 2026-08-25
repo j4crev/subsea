@@ -1,5 +1,6 @@
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Token {
+    Asm,
     Colon,
     Caret,
     DoubleColon,
@@ -60,6 +61,7 @@ pub enum Token {
     ShiftLeft,
     ShiftRight,
     Tilde,
+    RawText(String),
     Text(String),
     Less,
     LessEquals,

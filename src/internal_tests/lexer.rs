@@ -211,6 +211,7 @@ fn lexes_float_comparison_operators() {
 fn lexes_storage_and_cleanup_keywords() {
     for (source, token) in [
         ("const", Token::Const),
+        ("asm", Token::Asm),
         ("from", Token::From),
         ("hlt", Token::Ident(String::from("hlt"))),
         ("in", Token::In),
@@ -236,15 +237,26 @@ fn lexes_namespaced_linux_instruction_parts() {
 }
 
 #[test]
-fn lexes_namespaced_x86_assembly_parts() {
+fn lexes_raw_assembly_parts() {
     assert_eq!(
-        lex_all("asm.x86 \"out 0xe9, al\"").unwrap(),
-        vec![
-            Token::Ident(s("asm")),
-            Token::LocalIdent(s("x86")),
-            Token::Text(s("out 0xe9, al")),
-        ]
+        lex_all("asm `out 0xe9, al`").unwrap(),
+        vec![Token::Asm, Token::RawText(s("out 0xe9, al"))]
     );
+}
+
+#[test]
+fn lexes_multiline_raw_text() {
+    assert_eq!(
+        lex_one("`mov rax, \"hi\"\n{literal}\\path`").unwrap(),
+        Some(Token::RawText(s("mov rax, \"hi\"\n{literal}\\path")))
+    );
+}
+
+#[test]
+fn rejects_unterminated_raw_text() {
+    let error = lex_one("`hlt").unwrap_err();
+
+    assert_eq!(error, "Unterminated raw text block");
 }
 
 #[test]

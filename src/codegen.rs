@@ -1,6 +1,6 @@
 //! Target dispatch and shared diagnostic validation.
 
-use crate::ast::{AssignmentTarget, AssignmentValue, InlineAsmArchitecture, Instruction, Program};
+use crate::ast::{AssignmentTarget, AssignmentValue, Instruction, Program};
 use crate::diagnostic::{Diagnostic, ProgramOrigins};
 use crate::lower;
 use crate::parser::validate_program_symbols;
@@ -49,21 +49,6 @@ fn validate_target_registers(
 ) -> Result<(), Diagnostic> {
     for label in &program.labels {
         for (index, instruction) in label.instructions.iter().enumerate() {
-            if let Instruction::InlineAsm { architecture, .. } = instruction {
-                if !inline_asm_matches_target(*architecture, target) {
-                    return Err(at_instruction(
-                        Diagnostic::new(format!(
-                            "{} inline assembly cannot be used with target {}",
-                            inline_asm_name(*architecture),
-                            target.name()
-                        )),
-                        origins,
-                        &label.name,
-                        index,
-                    ));
-                }
-            }
-
             let mut invalid = None;
             instruction.visit_operands(|operand| {
                 if invalid.is_some() {
@@ -128,21 +113,6 @@ fn validate_target_registers(
     }
 
     Ok(())
-}
-
-fn inline_asm_matches_target(architecture: InlineAsmArchitecture, target: Target) -> bool {
-    matches!(
-        (architecture, target.spec().architecture),
-        (InlineAsmArchitecture::X86_64, Architecture::X86_64)
-            | (InlineAsmArchitecture::AArch64, Architecture::AArch64)
-    )
-}
-
-fn inline_asm_name(architecture: InlineAsmArchitecture) -> &'static str {
-    match architecture {
-        InlineAsmArchitecture::X86_64 => "x86",
-        InlineAsmArchitecture::AArch64 => "AArch64",
-    }
 }
 
 fn at_instruction(

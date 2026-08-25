@@ -1,9 +1,9 @@
 use crate::ast::{
     AssignmentTarget, AssignmentValue, BindingValue, CompareOp, Condition, ConditionExpr,
-    ControlTarget, DataDeclaration, DataItem, ExprOp, Expression, FloatMathOp,
-    InlineAsmArchitecture, Instruction, IntrinsicOp, MathOp, MemoryDeclaration, MemoryValue,
-    MemoryWidth, Operand, PairBinaryOp, PrintFormat, PrintPart, ReadSource, RegisterPair,
-    StringInitializer, StringProperty, WidthConversion,
+    ControlTarget, DataDeclaration, DataItem, ExprOp, Expression, FloatMathOp, Instruction,
+    IntrinsicOp, MathOp, MemoryDeclaration, MemoryValue, MemoryWidth, Operand, PairBinaryOp,
+    PrintFormat, PrintPart, ReadSource, RegisterPair, StringInitializer, StringProperty,
+    WidthConversion,
 };
 use crate::diagnostic::SourceId;
 use crate::grammar::Token;
@@ -58,6 +58,10 @@ fn tfloat(value: &str) -> Token {
 
 fn text(value: &str) -> Token {
     Token::Text(s(value))
+}
+
+fn raw(value: &str) -> Token {
+    Token::RawText(s(value))
 }
 
 fn treg(value: &str) -> Token {
@@ -1609,24 +1613,21 @@ fn parses_nop() {
 #[test]
 fn parses_hlt() {
     let mut tokens = empty_main_prefix();
-    tokens.extend([tid("asm"), tlocal("x86"), text("hlt")]);
+    tokens.extend([Token::Asm, raw("hlt")]);
 
     let program = parse(finish_label(tokens)).unwrap();
 
     assert_eq!(
         program.labels[0].instructions,
-        vec![Instruction::InlineAsm {
-            architecture: InlineAsmArchitecture::X86_64,
-            text: s("hlt"),
-        }]
+        vec![Instruction::InlineAsm { text: s("hlt") }]
     );
 }
 
 #[test]
 fn parses_port_io() {
     let mut tokens = empty_main_prefix();
-    tokens.extend([tid("asm"), tlocal("x86"), text("out 0x80, al")]);
-    tokens.extend([tid("asm"), tlocal("x86"), text("in al, dx")]);
+    tokens.extend([Token::Asm, raw("out 0x80, al")]);
+    tokens.extend([Token::Asm, raw("in al, dx")]);
 
     let program = parse(finish_label(tokens)).unwrap();
 
@@ -1634,11 +1635,9 @@ fn parses_port_io() {
         program.labels[0].instructions,
         vec![
             Instruction::InlineAsm {
-                architecture: InlineAsmArchitecture::X86_64,
                 text: s("out 0x80, al"),
             },
             Instruction::InlineAsm {
-                architecture: InlineAsmArchitecture::X86_64,
                 text: s("in al, dx"),
             },
         ]
@@ -1646,13 +1645,43 @@ fn parses_port_io() {
 }
 
 #[test]
-fn rejects_multiline_x86_assembly() {
+fn parses_dedented_multiline_assembly() {
     let mut tokens = empty_main_prefix();
-    tokens.extend([tid("asm"), tlocal("x86"), text("hlt\nnop")]);
+    tokens.extend([Token::Asm, raw("\n    mov rax, 1\n      nop\n\n")]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        program.labels[0].instructions,
+        vec![Instruction::InlineAsm {
+            text: s("mov rax, 1\n  nop"),
+        }]
+    );
+}
+
+#[test]
+fn parses_raw_assembly_punctuation() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([Token::Asm, raw("mov rax, \"hi\"\n{literal}\\path")]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        program.labels[0].instructions,
+        vec![Instruction::InlineAsm {
+            text: s("mov rax, \"hi\"\n{literal}\\path"),
+        }]
+    );
+}
+
+#[test]
+fn rejects_empty_assembly() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([Token::Asm, raw("\n  \n")]);
 
     let error = parse(finish_label(tokens)).unwrap_err();
 
-    assert_eq!(error, "Inline assembly must be a single line");
+    assert_eq!(error, "Inline assembly cannot be empty");
 }
 
 #[test]
@@ -1817,11 +1846,11 @@ fn rejects_unqualified_target_specific_instructions_with_suggestions() {
         ),
         (
             Token::In,
-            "Unknown instruction \"in\"; use asm.x86 \"in\" for raw x86 assembly",
+            "Unknown instruction \"in\"; use asm `in` for raw assembly",
         ),
         (
             Token::Out,
-            "Unknown instruction \"out\"; use asm.x86 \"out\" for raw x86 assembly",
+            "Unknown instruction \"out\"; use asm `out` for raw assembly",
         ),
     ] {
         let mut tokens = empty_main_prefix();
@@ -1834,11 +1863,22 @@ fn rejects_unqualified_target_specific_instructions_with_suggestions() {
 #[test]
 fn rejects_unknown_namespaced_instruction() {
     let mut tokens = empty_main_prefix();
-    tokens.extend([tid("asm"), tlocal("x86"), tlocal("print")]);
+    tokens.extend([tid("linux"), tlocal("unknown")]);
 
     assert_eq!(
         parse(finish_label(tokens)).unwrap_err(),
-        "Expected string literal after asm architecture, found LocalIdent(\"print\")"
+        "Unknown instruction \"linux.unknown\""
+    );
+}
+
+#[test]
+fn rejects_asm_without_raw_block() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([Token::Asm, text("hlt")]);
+
+    assert_eq!(
+        parse(finish_label(tokens)).unwrap_err(),
+        "Expected raw text block after asm, found Text(\"hlt\")"
     );
 }
 

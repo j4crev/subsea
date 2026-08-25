@@ -1,9 +1,9 @@
 use crate::ast::{
     Address, AddressOperator, AddressTerm, AssignmentTarget, AssignmentValue, BindingValue,
     CompareOp, Condition, ConditionExpr, ControlTarget, DataDeclaration, DataItem, ExprOp,
-    Expression, FloatMathOp, InlineAsmArchitecture, Instruction, IntrinsicOp, Label, MathOp,
-    MemoryDeclaration, MemoryValue, MemoryWidth, Operand, PairBinaryOp, PrintFormat, PrintPart,
-    Program, ReadSource, RegisterPair, StringInitializer, StringProperty, WidthConversion,
+    Expression, FloatMathOp, Instruction, IntrinsicOp, Label, MathOp, MemoryDeclaration,
+    MemoryValue, MemoryWidth, Operand, PairBinaryOp, PrintFormat, PrintPart, Program, ReadSource,
+    RegisterPair, StringInitializer, StringProperty, WidthConversion,
 };
 use crate::codegen::{
     Target, emit_target_asm_with_origins, emit_x86_64_asm, emit_x86_64_asm_with_entry_symbol,
@@ -2396,14 +2396,23 @@ fn rejects_narrow_indirect_call_target() {
 
 #[test]
 fn emits_hlt() {
-    let program = main_program(vec![Instruction::InlineAsm {
-        architecture: InlineAsmArchitecture::X86_64,
-        text: s("hlt"),
-    }]);
+    let program = main_program(vec![Instruction::InlineAsm { text: s("hlt") }]);
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
     assert!(asm.contains("  hlt\n"));
+}
+
+#[test]
+fn emits_multiline_inline_assembly() {
+    let program = main_program(vec![Instruction::InlineAsm {
+        text: s("mov rax, 1\nnop"),
+    }]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert!(asm.contains("  mov rax, 1\n  nop\n"));
+    assert_assembles(&asm);
 }
 
 #[test]
@@ -2420,11 +2429,9 @@ fn emits_nop() {
 fn emits_port_io() {
     let program = main_program(vec![
         Instruction::InlineAsm {
-            architecture: InlineAsmArchitecture::X86_64,
             text: s("out 0x80, al"),
         },
         Instruction::InlineAsm {
-            architecture: InlineAsmArchitecture::X86_64,
             text: s("in al, dx"),
         },
     ]);
@@ -2603,10 +2610,7 @@ fn emits_custom_entry_symbol() {
                 Instruction::Label {
                     name: s(".L.main.hang"),
                 },
-                Instruction::InlineAsm {
-                    architecture: InlineAsmArchitecture::X86_64,
-                    text: s("hlt"),
-                },
+                Instruction::InlineAsm { text: s("hlt") },
                 Instruction::Jmp {
                     target: ControlTarget::Label(s(".L.main.hang")),
                     condition: None,

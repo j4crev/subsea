@@ -851,34 +851,25 @@ impl Parser {
                 "linux.reserve(size) returns a pointer; assign it to a destination",
             )),
             ("linux", "syscall") => Ok(Instruction::Syscall),
-            ("asm", "x86") => self.parse_inline_asm(crate::ast::InlineAsmArchitecture::X86_64),
-            ("asm", "aarch64") => self.parse_inline_asm(crate::ast::InlineAsmArchitecture::AArch64),
-            ("asm", operation) => Err(format!(
-                "Unknown assembly architecture \"asm.{operation}\"; expected asm.x86 or asm.aarch64"
-            )),
             _ => Err(format!("Unknown instruction \"{namespace}.{operation}\"")),
         }
     }
 
-    fn parse_inline_asm(
-        &mut self,
-        architecture: crate::ast::InlineAsmArchitecture,
-    ) -> Result<Instruction, String> {
+    fn parse_inline_asm(&mut self) -> Result<Instruction, String> {
         match self.advance() {
-            Some(Token::Text(text)) => {
-                if text.contains(['\n', '\r']) {
-                    Err(String::from("Inline assembly must be a single line"))
-                } else if text.trim().is_empty() {
+            Some(Token::RawText(text)) => {
+                let text = normalize_inline_asm(text);
+                if text.trim().is_empty() {
                     Err(String::from("Inline assembly cannot be empty"))
                 } else {
-                    Ok(Instruction::InlineAsm { architecture, text })
+                    Ok(Instruction::InlineAsm { text })
                 }
             }
             Some(token) => Err(format!(
-                "Expected string literal after asm architecture, found {token:?}"
+                "Expected raw text block after asm, found {token:?}"
             )),
             None => Err(String::from(
-                "Expected string literal after asm architecture, found end of input",
+                "Expected raw text block after asm, found end of input",
             )),
         }
     }
@@ -956,6 +947,7 @@ impl Parser {
                 Ok(Instruction::Jmp { target, condition })
             }
             Some(Token::Exit) => Err(suggest_namespaced_instruction("exit", "linux.exit")),
+            Some(Token::Asm) => self.parse_inline_asm(),
             Some(Token::In) => Err(suggest_raw_x86_instruction("in")),
             Some(Token::Const) => self.parse_const_declaration(),
             Some(Token::Print) => Err(suggest_namespaced_instruction("print", "linux.print")),
@@ -2445,9 +2437,33 @@ fn suggest_namespaced_instruction(instruction: &str, suggestion: &str) -> String
 }
 
 fn suggest_raw_x86_instruction(instruction: &str) -> String {
-    format!(
-        "Unknown instruction \"{instruction}\"; use asm.x86 \"{instruction}\" for raw x86 assembly"
-    )
+    format!("Unknown instruction \"{instruction}\"; use asm `{instruction}` for raw assembly")
+}
+
+fn normalize_inline_asm(text: String) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines: Vec<&str> = text.lines().collect();
+
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+
+    let common_indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().take_while(|c| c.is_whitespace()).count())
+        .min()
+        .unwrap_or(0);
+
+    lines
+        .into_iter()
+        .map(|line| line.chars().skip(common_indent).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn validate_integer_binding_width(value: i128, width: MemoryWidth) -> Result<(), String> {

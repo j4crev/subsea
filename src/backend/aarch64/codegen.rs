@@ -682,14 +682,10 @@ fn emit_instruction(
             asm::svc(asm);
             Ok(())
         }
-        ir::Instruction::InlineAsm {
-            architecture: crate::ast::InlineAsmArchitecture::AArch64,
-            text,
-        } => {
-            asm::instruction(asm, text);
+        ir::Instruction::InlineAsm { text } => {
+            asm::inline_block(asm, text);
             Ok(())
         }
-        ir::Instruction::InlineAsm { .. } => unsupported("inline assembly architecture"),
     }
 }
 

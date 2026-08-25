@@ -76,6 +76,12 @@ pub fn instruction(asm: &mut String, text: impl Display) {
     let _ = writeln!(asm, "  {text}");
 }
 
+pub fn inline_block(asm: &mut String, text: &str) {
+    for line in text.lines() {
+        let _ = writeln!(asm, "  {line}");
+    }
+}
+
 pub fn label(asm: &mut String, name: impl Display) {
     let _ = writeln!(asm, "{name}:");
 }

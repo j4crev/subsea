@@ -440,7 +440,7 @@ fn emit_ir_x86_64_asm_impl(
                     ir::Instruction::Exit { code } => {
                         if !target.supports_runtime(RuntimeOperation::Exit) {
                             return Err(BackendError::new(
-                                "exit is only supported for target x86; use asm.x86 \"hlt\" or an explicit loop for x86-free",
+                                "exit is only supported for target x86; use asm `hlt` or an explicit loop for x86-free",
                             ));
                         }
 
@@ -453,8 +453,8 @@ fn emit_ir_x86_64_asm_impl(
                         };
                         emitter.emit_exit(&mut asm, *code)?;
                     }
-                    ir::Instruction::InlineAsm { text, .. } => {
-                        asm::instruction(&mut asm, text);
+                    ir::Instruction::InlineAsm { text } => {
+                        asm::inline_block(&mut asm, text);
                     }
                     ir::Instruction::Jmp { target, condition } => {
                         conditional_jump_index += usize::from(condition.is_some());
