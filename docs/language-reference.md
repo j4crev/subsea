@@ -872,6 +872,8 @@ For a byte buffer whose size and alignment are entirely supplied by a layout, th
 Fields use natural alignment and padding. The synthesized constants
 `Point.x`, `Point.y`, `Point.size`, and `Point.align` are folded into ordinary integer offsets during parsing. Layout declarations currently use scalar widths, are module-local, and must appear before use. `layout` alignment may increase natural alignment but cannot reduce a field's required alignment.
 
+Layout fields retain declaration order. Each field is aligned naturally, so field order can affect offsets, padding, and total layout size, though the layout alignment remains the maximum alignment required by any field. Ordering fields from largest to smallest alignment generally minimizes padding.
+
 ## Stack Variables
 
 Use `stack` to declare function-local storage in the current function's stack frame:
