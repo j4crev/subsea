@@ -1477,7 +1477,7 @@ fn rejects_implicit_widening() {
 
     let error = emit_x86_64_linux_asm(&program).unwrap_err();
 
-    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination");
+    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source to 64 bits.");
 }
 
 #[test]
@@ -3124,7 +3124,7 @@ fn rejects_inferred_memory_width_mismatch() {
 
     let error = emit_x86_64_linux_asm(&program).unwrap_err();
 
-    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination");
+    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source to 64 bits.");
 }
 
 #[test]
