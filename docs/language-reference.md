@@ -874,6 +874,8 @@ Fields use natural alignment and padding. The synthesized constants
 
 Layout fields retain declaration order. Each field is aligned naturally, so field order can affect offsets, padding, and total layout size, though the layout alignment remains the maximum alignment required by any field. Ordering fields from largest to smallest alignment generally minimizes padding.
 
+> Why the `u8` in `mem name:u8(Layout)`? It describes the backing allocation unit and default unqualified access width; and should be the default for use with layouts. Using a wider backing width multiplies the allocation size by that width.
+
 ## Stack Variables
 
 Use `stack` to declare function-local storage in the current function's stack frame:
