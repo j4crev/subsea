@@ -534,7 +534,7 @@ export debug_write: {
   jmp .done if rdx == 0
 
   al = [rsi]:u8
-  asm.x86 "out 0xe9, al"
+  asm `out 0xe9, al`
 
   rsi = rsi + 1
   rdx = rdx - 1
@@ -1139,14 +1139,27 @@ xmm6 = trunc(xmm7):f32
 
 ## Freestanding And Raw Assembly
 
-`asm.x86 "..."` emits one raw x86-64 assembly instruction, while `asm.aarch64 "..."` emits one raw AArch64 instruction. These forms are useful for explicit architecture interop in freestanding code and must match the selected target.
+``asm `...` `` emits raw assembly for the selected target. Subsea does not analyze the assembly text; it passes the block through to the target assembler.
+
+Raw assembly blocks can span multiple lines. Surrounding blank lines are removed, and common indentation is dedented before emission:
+
+```ss
+main: {
+  asm `
+    mov rax, 1
+    nop
+  `
+
+  linux.exit 0
+}
+```
 
 Freestanding halt loop:
 
 ```ss
 main: {
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 ```
@@ -1156,12 +1169,13 @@ Port I/O can be written as raw x86 assembly. The examples below use byte-sized `
 ```ss
 main: {
   al = 72
-  asm.x86 "out 0x80, al"
-
-  asm.x86 "in al, dx"
+  asm `
+    out 0x80, al
+    in al, dx
+  `
 
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 ```
@@ -1181,7 +1195,7 @@ main: {
   call debug_write
 
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 ```

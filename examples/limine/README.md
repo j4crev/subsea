@@ -52,6 +52,6 @@ Run with QEMU debugcon on port `0xe9`:
 qemu-system-x86_64 -M q35 -m 256M -cdrom subsea.iso -debugcon stdio -global isa-debugcon.iobase=0xe9
 ```
 
-Bytes written by `asm.x86 "out 0xe9, al"` appear in the terminal where QEMU is running. The display window may stay blank because this example does not write to the framebuffer.
+Bytes written by ``asm `out 0xe9, al` `` appear in the terminal where QEMU is running. The display window may stay blank because this example does not write to the framebuffer.
 
 `cargo test --test examples` builds the kernel ELF and inspects its request section without external Limine assets. ISO creation and this QEMU smoke test remain manual because they require Limine binaries, ISO creation tools, and QEMU.

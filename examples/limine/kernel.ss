@@ -17,11 +17,11 @@ main: {
   call debug_write_byte
 
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 
 debug_write_byte: {
-  asm.x86 "out 0xe9, al"
+  asm `out 0xe9, al`
   ret
 }

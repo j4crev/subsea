@@ -68,12 +68,12 @@ Data blocks support fixed-width integer scalars, `addr <symbol>`, `zero <bytes>`
 
 ## Raw Assembly
 
-`asm.x86 "..."` emits one raw x86-64 assembly instruction. The selected target must match the architecture-specific asm form.
+``asm `...` `` emits raw assembly for the selected target. The compiler treats the block as opaque text and passes it to the target assembler.
 
 ```ss
 main: {
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 ```
@@ -83,10 +83,10 @@ Port I/O is also possible in freestanding x86 code:
 ```ss
 main: {
   al = 72
-  asm.x86 "out 0xe9, al"
+  asm `out 0xe9, al`
 
 .hang:
-  asm.x86 "hlt"
+  asm `hlt`
   jmp .hang
 }
 ```
