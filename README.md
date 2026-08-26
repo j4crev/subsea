@@ -2,8 +2,6 @@
 
 Subsea is a readable, learnable alternative to assembly that keeps direct access to CPU registers, memory, and operating-system interfaces.
 
-Version 0.1.0 is an early release which targets x86-64.
-
 ## Install
 
 Stable `x86` builds require GNU `as` and `ld` at runtime.
