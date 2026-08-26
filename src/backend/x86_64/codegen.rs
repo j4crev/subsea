@@ -3417,6 +3417,41 @@ fn emit_ir_expression_to_register(
         return emit_ir_power_operation(asm, dst, base, exponent, strings, label_name, stack);
     }
 
+    if matches!(op, ExprOp::Divide { .. } | ExprOp::Modulo { .. }) {
+        let rhs_operand = if let ir::Value::Operand(operand) = rhs {
+            operand.clone()
+        } else {
+            let temp = ir::Operand::TargetRegister(ir_expression_temp_register(dst, lhs, rhs)?);
+            emit_ir_expression_value(asm, &temp, rhs, strings, label_name, stack)?;
+            temp
+        };
+        return match op {
+            ExprOp::Divide { signed } => emit_ir_division_from_accumulator(
+                asm,
+                signed,
+                false,
+                lhs,
+                &rhs_operand,
+                dst,
+                strings,
+                label_name,
+                stack,
+            ),
+            ExprOp::Modulo { signed } => emit_ir_division_from_accumulator(
+                asm,
+                signed,
+                true,
+                lhs,
+                &rhs_operand,
+                dst,
+                strings,
+                label_name,
+                stack,
+            ),
+            _ => unreachable!(),
+        };
+    }
+
     let rhs_temp = if ir_value_uses_register_family(rhs, register) {
         let temp = ir::Operand::TargetRegister(ir_expression_temp_register(dst, lhs, rhs)?);
         emit_ir_expression_value(asm, &temp, rhs, strings, label_name, stack)?;
@@ -3920,16 +3955,12 @@ fn validate_ir_copy_assignment(
         ir_operand_width(dst, strings, label_name, stack),
     ) {
         (Some(src_width), Some(dst_width)) if src_width != dst_width => {
-            if matches!(src, ir::Operand::TargetRegister(_))
-                && matches!(dst, ir::Operand::TargetRegister(_))
-            {
-                if src_width.bits() < dst_width.bits() {
-                    return Err(format!(
-                        "Cannot use {}-bit source with {}-bit destination",
-                        src_width.bits(),
-                        dst_width.bits()
-                    ));
-                }
+            if src_width.bits() < dst_width.bits() {
+                return Err(format!(
+                    "Cannot use {}-bit source with {}-bit destination. Use ::zx or ::sx to explicitly extend the source width.",
+                    src_width.bits(),
+                    dst_width.bits()
+                ));
             } else if src_width.bits() > dst_width.bits()
                 && matches!(src, ir::Operand::TargetRegister(_))
             {
