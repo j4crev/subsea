@@ -1477,7 +1477,10 @@ fn rejects_implicit_widening() {
 
     let error = emit_x86_64_linux_asm(&program).unwrap_err();
 
-    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source to 64 bits.");
+    assert_eq!(
+        error,
+        "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source width."
+    );
 }
 
 #[test]
@@ -1973,6 +1976,26 @@ fn emits_signed_divide_with_immediate_rhs() {
     assert!(asm.contains("  cqo\n"));
     assert!(asm.contains("  idiv r10\n"));
     assert!(asm.contains("  mov rbx, rax\n"));
+    assert_assembles(&asm);
+}
+
+#[test]
+fn emits_divide_without_redundant_lhs_copy_to_destination() {
+    let program = main_program(vec![Instruction::Assign {
+        dst: AssignmentTarget::Operand(reg("rax")),
+        value: AssignmentValue::Expression(Expression::Binary {
+            op: ExprOp::Divide { signed: false },
+            lhs: Box::new(Expression::Operand(Operand::Immediate(100))),
+            rhs: Box::new(Expression::Operand(Operand::Immediate(9))),
+        }),
+    }]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert_eq!(asm.matches("  mov rax, 100\n").count(), 1);
+    assert!(asm.contains("  mov r10, 9\n"));
+    assert!(asm.contains("  xor rdx, rdx\n"));
+    assert!(asm.contains("  div r10\n"));
     assert_assembles(&asm);
 }
 
@@ -3124,7 +3147,10 @@ fn rejects_inferred_memory_width_mismatch() {
 
     let error = emit_x86_64_linux_asm(&program).unwrap_err();
 
-    assert_eq!(error, "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source to 64 bits.");
+    assert_eq!(
+        error,
+        "Cannot use 8-bit source with 64-bit destination. Use ::zx or ::sx to explicitly extend the source width."
+    );
 }
 
 #[test]
