@@ -2,6 +2,21 @@
 
 All notable user-visible changes to Subsea are documented here.
 
+## [0.2.0] - 2026-08-25
+
+### Breaking
+
+- Use "asm `...`" (command surrounded by backticks) to inline raw Assembly, instead of `asm.<arch> ""`
+
+### Added
+
+- Multiline raw Assembly.
+
+### Fixed
+
+- Better Assembly emission for some arithmetic.
+- Better error helpers when register widening is needed.
+
 ## [0.1.0] - 2026-08-21
 
 First public release.
@@ -22,3 +37,4 @@ First public release.
 - Experimental targets do not carry the stable target's compatibility commitment.
 
 [0.1.0]: https://github.com/j4crev/subsea/releases/tag/v0.1.0
+[0.2.0]: https://github.com/j4crev/subsea/releases/tag/v0.2.0
