@@ -19,10 +19,11 @@ Intermediate assembly and objects use unique directories under `target/subsea/bu
 
 ## Run Options
 
-`run` accepts only `x86` and `aarch`. It runs directly unless `--runner <program>` is supplied. Program arguments must follow `--`:
+`run` accepts only `x86` and `aarch`. It runs directly unless `--runner <program>` is supplied. Repeat `--link-input <path>` to add target-compatible object or archive files to the link. Program arguments must follow `--`:
 
 ```sh
 subsea run -t aarch --runner qemu-aarch64 main.ss -- argument-one --flag
+subsea run --link-input helper.o main.ss
 ```
 
 ## Build Options
@@ -33,15 +34,18 @@ subsea run -t aarch --runner qemu-aarch64 main.ss -- argument-one --flag
     --timings               Print phase timings
     --entry <SYMBOL>        Set the freestanding linker-visible entry symbol
 -T, --linker-script <PATH>  Link a freestanding object with a linker script
-    --link-input <PATH>     Add an object to the freestanding link; repeatable
+    --link-input <PATH>     Add an object or archive to the link; repeatable
     --format <FORMAT>       Select elf (default) or binary
     --linker <PROGRAM>      Select the freestanding linker
 ```
 
-Linux targets reject freestanding-only options. `--link-input` and `--format binary` require a freestanding target and `-T`. Binary output links an ELF and then invokes `objcopy -O binary`.
+Linux targets reject freestanding-only options except `--link-input`. Linux link inputs do not require a linker script. Freestanding `--link-input` and `--format binary` require `-T`. Binary output links an ELF and then invokes `objcopy -O binary`.
+
+Link inputs are passed to the target linker after Subsea's generated object and in command-line order. Subsea supports relocatable objects and static archives as path inputs; malformed files, wrong-architecture objects, duplicate symbols, archive ordering issues, and unresolved symbols are reported by the linker.
 
 ```sh
 subsea build -o my_util main.ss
+subsea build --link-input helper.o -o my_util main.ss
 subsea build -t x86-free -o kernel.o kernel.ss
 subsea build -t x86-free -T kernel.ld -o kernel.elf kernel.ss
 subsea build -t x86-free -T kernel.ld --format binary -o kernel.bin kernel.ss

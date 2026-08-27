@@ -2,6 +2,12 @@
 
 All notable user-visible changes to Subsea are documented here.
 
+## Unreleased
+
+### Added
+
+- Linux `build` and `run` accept repeatable `--link-input` paths for linker objects and archives.
+
 ## [0.2.0] - 2026-08-25
 
 ### Breaking
