@@ -11,6 +11,7 @@ All notable user-visible changes to Subsea are documented here.
 - Function contracts are retained through lowering and validated against the selected target's register set and widths.
 - Function contracts now require outputs on every returning path, compose direct calls to contracted callees, and conservatively reject callee-saved register writes.
 - `extern` functions can declare linker-provided functions or define globally visible functions for object/archive linking.
+- Function contract bracket lists are now documented as effects lists; current effects are register clobbers.
 
 ## [0.2.0] - 2026-08-25
 

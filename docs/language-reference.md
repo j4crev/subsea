@@ -358,9 +358,9 @@ Supported string escapes:
 \\
 ```
 
-Print clobbers:
+Print register effects:
 
-On x86-64, `linux.print` lowers to the Linux `write` syscall. Runtime integer formatting uses scratch registers internally, but preserves general-purpose registers across each print part. AArch64 print clobbers are documented above.
+On x86-64, `linux.print` lowers to the Linux `write` syscall. Runtime integer formatting uses scratch registers internally, but preserves general-purpose registers across each print part. AArch64 print register effects are documented above.
 
 ```text
 // x86-64 linux.print preserves general-purpose registers
@@ -495,8 +495,7 @@ add: (rdi:u64, rsi:u64) -> rax:u64 [rcx, r8] {
 }
 ```
 
-The parenthesized registers are inputs, the arrow registers are outputs, and
-the optional bracketed registers are clobbers. Multiple outputs use a tuple:
+The parenthesized registers are inputs, the arrow registers are outputs, and the optional bracketed entries are register effects: registers that may be clobbered by the function. Multiple outputs use a tuple:
 
 ```ss
 divide: (rax:u64, rdi:u64) -> (rax:u64, rdx:u64) [rcx] {
@@ -510,9 +509,9 @@ Contracts are checked conservatively. Contract registers must exist on the selec
 
 A contracted function must assign every declared output on every reachable path that returns. Conditional assignment alone does not satisfy an output because the condition may be false.
 
-A contracted function may directly call another contracted function. The caller's contract must cover the callee's inputs, outputs, and explicit clobbers. Calls to uncontracted functions, indirect calls, inline assembly, syscalls, and runtime helpers remain opaque and are rejected inside contracted functions.
+A contracted function may directly call another contracted function. The caller's contract must cover the callee's inputs, outputs, and explicit register effects. Calls to uncontracted functions, indirect calls, inline assembly, syscalls, and runtime helpers remain opaque and are rejected inside contracted functions.
 
-Contracted functions also enforce a conservative ABI boundary. Declared outputs and explicit clobbers cannot be stack-pointer or callee-preserved registers, and source code inside the function cannot write callee-preserved registers. Omitted caller-preserved registers are still volatile across calls; the clobber list is not a promise that every omitted caller-preserved register is saved. On x86-64, contracted direct calls must also satisfy the target's stack-alignment rule.
+Contracted functions also enforce a conservative ABI boundary. Declared outputs and explicit register effects cannot be stack-pointer or callee-preserved registers, and source code inside the function cannot write callee-preserved registers. Omitted caller-preserved registers are still volatile across calls; the register effects list is not a promise that every omitted caller-preserved register is saved. On x86-64, contracted direct calls must also satisfy the target's stack-alignment rule.
 
 Uncontracted functions remain valid and retain the normal Subsea behavior.
 

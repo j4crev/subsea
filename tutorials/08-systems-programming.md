@@ -14,7 +14,7 @@ main: {
 }
 ```
 
-On x86-64 Linux, `rax` holds the syscall number and return value. Raw `syscall` clobbers `rcx` and `r11` by instruction contract. Subsea does not preserve syscall argument registers for raw syscalls.
+On x86-64 Linux, `rax` holds the syscall number and return value. Raw `syscall` has `rcx` and `r11` register effects by instruction contract. Subsea does not preserve syscall argument registers for raw syscalls.
 
 ## Reserving Virtual Memory
 

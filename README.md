@@ -1,6 +1,6 @@
 # Subsea
 
-Subsea is a readable, learnable alternative to assembly that keeps direct access to CPU registers, memory, and operating-system interfaces.
+Subsea is a machine-oriented language with readable syntax and direct access to registers, memory, and operating-system interfaces.
 
 ## Install
 

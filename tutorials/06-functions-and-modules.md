@@ -75,7 +75,7 @@ add: (rdi:u64, rsi:u64) -> rax:u64 {
 }
 ```
 
-Contracts do not change call syntax. They make the register interface explicit and let the compiler check contracted functions conservatively. Contracted functions cannot contain opaque calls, inline assembly, syscalls, or runtime helpers.
+Contracts do not change call syntax. They make the register interface explicit and let the compiler check contracted functions conservatively. The bracketed portion is an effects list; today each effect is a register that may be clobbered. Contracted functions cannot contain opaque calls, inline assembly, syscalls, or runtime helpers.
 
 ## Indirect Calls
 
