@@ -7,7 +7,7 @@ Subsea is a machine-oriented language with readable syntax and direct access to 
 Stable `x86` builds require GNU `as` and `ld` at runtime.
 
 ```sh
-version=0.1.0
+version=0.3.0
 asset="subsea-${version}-x86_64-linux.tar.gz"
 base="https://github.com/j4crev/subsea/releases/download/v${version}"
 curl -fLO "$base/$asset"
@@ -52,6 +52,17 @@ Known limitations include:
 - runtime floating-point printing
 - freestanding raw binaries that are not bootable by themselves
 - targets that may change or have incomplete toolchain/runtime coverage
+
+## Why subsea?
+
+Subsea is for programmers who want assembly-level control without writing every program as raw assembly, and who want machine access that C does not provide as ordinary language features.
+
+- **More readable than assembly:** use structured functions, readable assignment syntax, named constants, layouts, imports, and formatted Linux helpers while still controlling registers and memory directly.
+- **Physical registers are first-class:** write `rax = 10`, pass values in `rdi` or `x0`, use register pairs such as `rdx:rax`, and call through registers or memory without leaving the language.
+- **Compiler-checked register contracts:** document function inputs, outputs, and register effects; Subsea checks target register names, widths, alias overlap, output coverage, callee effects, callee-saved writes, and stack alignment.
+- **Direct hardware and OS interfaces:** issue raw Linux syscalls, use port I/O and inline assembly where needed, build freestanding objects, link with custom scripts, or emit raw binaries for low-level environments.
+- **Explicit machine semantics:** choose signed or unsigned operations at the instruction level, control integer widths, use explicit memory access sizes, and avoid C's abstract object model when you need raw address-based programming.
+- **Object and archive workflows:** build relocatable objects or static archives, declare external register-level interfaces with `extern`, and link Subsea code with other low-level objects.
 
 ## Documentation
 
