@@ -7,6 +7,10 @@ All notable user-visible changes to Subsea are documented here.
 ### Added
 
 - Linux `build` and `run` accept repeatable `--link-input` paths for linker objects and archives.
+- Linux and freestanding `build` accept `--format object` and `--format archive` to produce unlinked relocatable artifacts without requiring `main`.
+- Function contracts are retained through lowering and validated against the selected target's register set and widths.
+- Function contracts now require outputs on every returning path, compose direct calls to contracted callees, and conservatively reject callee-saved register writes.
+- `extern` functions can declare linker-provided functions or define globally visible functions for object/archive linking.
 
 ## [0.2.0] - 2026-08-25
 

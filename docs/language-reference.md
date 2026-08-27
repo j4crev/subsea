@@ -444,31 +444,6 @@ Helping!
 Done
 ```
 
-### Function Contracts
-
-Functions may optionally document their physical register interface. This does not introduce argument-passing or call syntax: `call` still transfers control to the named function, and the registers remain visible at the call site.
-
-```ss
-add: (rdi:u64, rsi:u64) -> rax:u64 [rcx, r8] {
-  rax = rdi + rsi
-  ret
-}
-```
-
-The parenthesized registers are inputs, the arrow registers are outputs, and
-the optional bracketed registers are clobbers. Multiple outputs use a tuple:
-
-```ss
-divide: (rax:u64, rdi:u64) -> (rax:u64, rdx:u64) [rcx] {
-  rax = rax
-  rdx = rdx
-  ret
-}
-```
-
-Contracts are checked conservatively. A contracted function cannot contain opaque calls, inline assembly, syscalls, or runtime helpers, and source-visible registers must be declared by the contract. Uncontracted functions remain valid and retain the normal Subsea behavior.
-
-
 Functions use a mixed caller/callee preservation convention.
 - A callee may freely modify caller-preserved registers `rax`, `rcx`, `rdx`, `rdi`, `rsi`, and `r8`-`r11` without restoring their values before returning. So, callers must save those registers themselves if they need their values after `call`.
 - Registers `rbx`, `rbp`, and `r12`-`r15` are callee-preserved, so a callee that changes them must restore their original values before returning. 
@@ -508,6 +483,65 @@ handler: {
 ```
 
 Indirect call targets must be 64-bit integer registers or memory operands. They use the same calling convention as symbolic calls.
+
+### Function Contracts
+
+Functions may optionally document their physical register interface. This does not introduce argument-passing or call syntax: `call` still transfers control to the named function, and the registers remain visible at the call site.
+
+```ss
+add: (rdi:u64, rsi:u64) -> rax:u64 [rcx, r8] {
+  rax = rdi + rsi
+  ret
+}
+```
+
+The parenthesized registers are inputs, the arrow registers are outputs, and
+the optional bracketed registers are clobbers. Multiple outputs use a tuple:
+
+```ss
+divide: (rax:u64, rdi:u64) -> (rax:u64, rdx:u64) [rcx] {
+  rax = rax
+  rdx = rdx
+  ret
+}
+```
+
+Contracts are checked conservatively. Contract registers must exist on the selected target and match the declared width. Register aliases count as the same register family, so a contract cannot list both `rax` and `eax` as separate inputs or outputs.
+
+A contracted function must assign every declared output on every reachable path that returns. Conditional assignment alone does not satisfy an output because the condition may be false.
+
+A contracted function may directly call another contracted function. The caller's contract must cover the callee's inputs, outputs, and explicit clobbers. Calls to uncontracted functions, indirect calls, inline assembly, syscalls, and runtime helpers remain opaque and are rejected inside contracted functions.
+
+Contracted functions also enforce a conservative ABI boundary. Declared outputs and explicit clobbers cannot be stack-pointer or callee-preserved registers, and source code inside the function cannot write callee-preserved registers. Omitted caller-preserved registers are still volatile across calls; the clobber list is not a promise that every omitted caller-preserved register is saved. On x86-64, contracted direct calls must also satisfy the target's stack-alignment rule.
+
+Uncontracted functions remain valid and retain the normal Subsea behavior.
+
+### External Functions
+
+Use `extern` to describe a function provided by another object or archive at link time:
+
+```ss
+extern write_message: (rdi:ptr) -> rax:u64 [rcx, r11]
+
+main: {
+  rdi = &message
+  call write_message
+  linux.exit 0
+}
+```
+
+A declaration-only `extern` emits no function body. Calls to it remain unresolved in object output and must be satisfied by the final link, usually through `--link-input`.
+
+`extern` may also include a body:
+
+```ss
+extern add_one: (rdi:u64) -> rax:u64 {
+  rax = rdi + 1
+  ret
+}
+```
+
+A bodyful `extern` emits a linker-visible global function symbol. Matching extern declarations for the same name coalesce. Mismatched contracts are rejected, and more than one extern body for the same function is rejected.
 
 ## Imports
 

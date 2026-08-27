@@ -13,7 +13,7 @@ Release stability and implementation completion are separate. A feature may be i
 
 The supported host/target combination is x86-64 Linux compiling `x86`. The prebuilt compiler is a static musl binary; users need only `subsea` plus GNU `as` and `ld`. Linux helpers such as `linux.print`, `linux.read`, `linux.reserve`, `linux.release`, and `linux.exit` are available.
 
-Linux builds and runs may include repeatable `--link-input <path>` options for target-compatible relocatable objects or static archives. Subsea invokes the target linker directly; it does not add libc startup files, shared-library setup, `-l`/`-L` discovery, or a compiler-driver link step.
+Linux builds and runs may include repeatable `--link-input <path>` options for target-compatible relocatable objects or static archives. `subsea build --format object` writes a relocatable object instead of linking; `subsea build --format archive` writes a static archive containing the generated object. These unlinked formats do not require `main`. Subsea invokes the target linker directly for linked Linux builds; it does not add libc startup files, shared-library setup, `-l`/`-L` discovery, or a compiler-driver link step.
 
 ## AArch64 Linux
 
@@ -38,7 +38,7 @@ subsea build -t aarch-free -o kernel.o kernel.ss
 subsea build -t aarch-free -T kernel.ld -o kernel.elf kernel.ss
 ```
 
-Linker-script builds pass the target linker emulation, such as `elf_x86_64` or `aarch64elf`. Use `--linker` to select a cross-linker or `ld.lld`. Repeat `--link-input` to add target-compatible objects or archives to the link; freestanding link inputs require `-T` because object-only builds do not run a linker.
+Linker-script builds pass the target linker emulation, such as `elf_x86_64` or `aarch64elf`. Use `--linker` to select a cross-linker or `ld.lld`. Repeat `--link-input` to add target-compatible objects or archives to the link; object and archive builds do not run a linker.
 
 Raw binary output is experimental and requires `objcopy`:
 
