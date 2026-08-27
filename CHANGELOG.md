@@ -2,7 +2,7 @@
 
 All notable user-visible changes to Subsea are documented here.
 
-## Unreleased
+## [0.3.0] - 2026-08-27
 
 ### Added
 
