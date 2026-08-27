@@ -65,6 +65,7 @@ Usage:
 Options:
   -t, --target <TARGET>  Linux target: x86 (stable, default) or aarch (experimental)
       --runner <PROGRAM> Run the executable through PROGRAM (for example, qemu-aarch64)
+      --link-input <PATH> Add an object or archive to the link; repeatable
   -h, --help             Print help
 
 Restrictions:
@@ -84,15 +85,15 @@ Options:
       --timings               Print phase timings
       --entry <SYMBOL>        Set the entry symbol (freestanding targets only)
   -T, --linker-script <PATH>  Link with a script (freestanding targets only)
-      --link-input <PATH>     Add an object to the link; repeatable (freestanding only)
+      --link-input <PATH>     Add an object or archive to the link; repeatable
       --format <FORMAT>       Output format: elf (default) or binary
       --linker <PROGRAM>      Use PROGRAM to link (freestanding targets only)
   -h, --help                  Print help
 
 Restrictions:
-  Linux targets produce an executable and reject freestanding-only options.
+  Linux targets produce an executable and reject freestanding-only options except --link-input.
   A freestanding build without --linker-script produces an object file.
-  --link-input requires --linker-script.
+  Freestanding --link-input requires --linker-script.
   --format binary requires a freestanding target and --linker-script; objcopy is run.
 ";
 
@@ -173,10 +174,11 @@ fn main() {
             source_path,
             target,
             runner,
+            link_inputs,
             args,
         }) => {
             match compile_to_asm(&source_path, target, None, false)
-                .and_then(|asm| build_run_executable(&asm, target))
+                .and_then(|asm| build_run_executable(&asm, target, &link_inputs))
             {
                 Ok(output) => {
                     let run_result = run_executable(&output.output_path, &args, runner.as_deref());
@@ -231,6 +233,7 @@ enum CommandLine {
         source_path: String,
         target: Target,
         runner: Option<String>,
+        link_inputs: Vec<PathBuf>,
         args: Vec<String>,
     },
     Version,
@@ -286,6 +289,7 @@ fn parse_run_command(args: &[String]) -> Result<CommandLine, String> {
     let mut target = Target::X86_64;
     let mut target_provided = false;
     let mut runner = None;
+    let mut link_inputs = Vec::new();
     let mut program_args = Vec::new();
     let mut position = 0;
 
@@ -317,6 +321,13 @@ fn parse_run_command(args: &[String]) -> Result<CommandLine, String> {
                 validate_program_name(program, "Runner")?;
                 runner = Some(program.clone());
             }
+            "--link-input" => {
+                position += 1;
+                let path = args
+                    .get(position)
+                    .ok_or_else(|| String::from("Expected object path after --link-input"))?;
+                link_inputs.push(PathBuf::from(path));
+            }
             flag if flag.starts_with('-') => return Err(format!("Unknown run flag {flag:?}")),
             path => {
                 if source_path.is_some() {
@@ -339,6 +350,7 @@ fn parse_run_command(args: &[String]) -> Result<CommandLine, String> {
         source_path,
         target,
         runner,
+        link_inputs,
         args: program_args,
     })
 }
@@ -494,8 +506,7 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
     validate_linker_script_target(target, linker_script.as_deref())?;
     validate_format_target(target, output_format)?;
     validate_linker_target(target, linker_provided)?;
-    validate_link_inputs_target(target, &link_inputs)?;
-    validate_link_inputs_require_linker_script(&link_inputs, linker_script.as_deref())?;
+    validate_link_inputs_require_linker_script(target, &link_inputs, linker_script.as_deref())?;
     validate_binary_requires_linker_script(output_format, linker_script.as_deref())?;
 
     Ok(CommandLine::Build {
@@ -621,21 +632,12 @@ fn validate_linker_target(target: Target, linker_provided: bool) -> Result<(), S
     Ok(())
 }
 
-fn validate_link_inputs_target(target: Target, link_inputs: &[PathBuf]) -> Result<(), String> {
-    if !link_inputs.is_empty() && !target.is_freestanding() {
-        return Err(String::from(
-            "--link-input is only supported for freestanding targets",
-        ));
-    }
-
-    Ok(())
-}
-
 fn validate_link_inputs_require_linker_script(
+    target: Target,
     link_inputs: &[PathBuf],
     linker_script: Option<&std::path::Path>,
 ) -> Result<(), String> {
-    if !link_inputs.is_empty() && linker_script.is_none() {
+    if target.is_freestanding() && !link_inputs.is_empty() && linker_script.is_none() {
         return Err(String::from(
             "--link-input requires --linker-script/-T for a freestanding target",
         ));
@@ -726,7 +728,7 @@ fn build_output(
             build_object_for_target(asm, target, &object_path)
         }
     } else {
-        build_executable_for_target(asm, target, output_path)
+        build_executable_for_target(asm, target, output_path, link_inputs)
     }
 }
 
@@ -867,6 +869,7 @@ mod tests {
             source_path,
             target,
             runner,
+            link_inputs,
             args,
         } = parse_cli(args).unwrap()
         else {
@@ -876,7 +879,53 @@ mod tests {
         assert_eq!(source_path, "main.ss");
         assert_eq!(target, Target::AArch64Linux);
         assert_eq!(runner.as_deref(), Some("qemu-aarch64"));
+        assert!(link_inputs.is_empty());
         assert_eq!(args, ["argument", "--program-flag"]);
+    }
+
+    #[test]
+    fn run_parses_repeated_link_inputs_before_program_arguments() {
+        let args = [
+            "run",
+            "--link-input",
+            "first.o",
+            "--link-input",
+            "second.a",
+            "main.ss",
+            "--",
+            "--link-input",
+            "program-arg",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let CommandLine::Run {
+            source_path,
+            link_inputs,
+            args,
+            ..
+        } = parse_cli(args).unwrap()
+        else {
+            panic!("expected run command");
+        };
+
+        assert_eq!(source_path, "main.ss");
+        assert_eq!(
+            link_inputs,
+            [PathBuf::from("first.o"), PathBuf::from("second.a")]
+        );
+        assert_eq!(args, ["--link-input", "program-arg"]);
+    }
+
+    #[test]
+    fn build_allows_linux_link_inputs_without_linker_script() {
+        let args = ["build", "--link-input", "extra.o", "main.ss"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        assert!(parse_cli(args).is_ok());
     }
 
     #[test]

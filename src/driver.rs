@@ -48,18 +48,24 @@ pub fn build_executable_for_target(
     asm: &str,
     target: Target,
     output_path: Option<&Path>,
+    link_inputs: &[PathBuf],
 ) -> Result<BuildOutput, String> {
-    build_executable_for_target_impl(asm, target, output_path, false)
+    build_executable_for_target_impl(asm, target, output_path, link_inputs, false)
 }
 
-pub fn build_run_executable(asm: &str, target: Target) -> Result<BuildOutput, String> {
-    build_executable_for_target_impl(asm, target, None, true)
+pub fn build_run_executable(
+    asm: &str,
+    target: Target,
+    link_inputs: &[PathBuf],
+) -> Result<BuildOutput, String> {
+    build_executable_for_target_impl(asm, target, None, link_inputs, true)
 }
 
 fn build_executable_for_target_impl(
     asm: &str,
     target: Target,
     output_path: Option<&Path>,
+    link_inputs: &[PathBuf],
     output_in_workspace: bool,
 ) -> Result<BuildOutput, String> {
     let toolchain = target.spec();
@@ -98,14 +104,16 @@ fn build_executable_for_target_impl(
     let assemble = assemble_started.elapsed();
 
     let link_started = Instant::now();
-    run_command(
-        Command::new(toolchain.linker)
-            .arg(&object_path)
-            .arg("-o")
-            .arg(linker_output),
-        "link",
-        toolchain.linker,
-    )?;
+    let mut link_command = Command::new(toolchain.linker);
+    link_command.arg(&object_path);
+
+    for input in link_inputs {
+        link_command.arg(input);
+    }
+
+    link_command.arg("-o").arg(linker_output);
+
+    run_command(&mut link_command, "link", toolchain.linker)?;
     let link = link_started.elapsed();
 
     if let Some(staged_output) = staged_output.as_mut() {

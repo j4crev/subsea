@@ -1327,19 +1327,140 @@ fn linux_target_rejects_custom_linker() {
 }
 
 #[test]
-fn linux_target_rejects_link_input() {
+fn linux_build_accepts_link_input() {
     let _guard = CLI_LOCK.lock().unwrap();
+    let before = build_dirs();
+    let temp = TestDir::new("linux-link-input-build");
+    let source = temp.path().join("main.ss");
+    let provider_asm = temp.path().join("provider.s");
+    let provider_object = temp.path().join("provider.o");
+    let output_path = temp.path().join("main");
+
+    std::fs::write(
+        &source,
+        "main: {\n  asm `call external_marker`\n  linux.exit 0\n}\n",
+    )
+    .unwrap();
+    assemble_x86_object(
+        &provider_asm,
+        &provider_object,
+        ".intel_syntax noprefix\n.text\n.global external_marker\nexternal_marker:\n  ret\n",
+    );
+
     let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
-        .args(["build", "--link-input", "extra.o", "tests/fixtures/main.ss"])
+        .args([
+            "build",
+            "--link-input",
+            provider_object.to_str().unwrap(),
+            "-o",
+            output_path.to_str().unwrap(),
+            source.to_str().unwrap(),
+        ])
         .output()
         .expect("failed to start subsea");
+    let after = build_dirs();
 
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--link-input is only supported"));
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output_path.exists());
+    remove_build_dirs(after.difference(&before));
 }
 
 #[test]
-fn link_input_requires_linker_script() {
+fn linux_run_accepts_link_input() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let before = build_dirs();
+    let temp = TestDir::new("linux-link-input-run");
+    let source = temp.path().join("main.ss");
+    let provider_asm = temp.path().join("provider.s");
+    let provider_object = temp.path().join("provider.o");
+
+    std::fs::write(
+        &source,
+        "main: {\n  asm `call external_write`\n  linux.exit 0\n}\n",
+    )
+    .unwrap();
+    assemble_x86_object(
+        &provider_asm,
+        &provider_object,
+        ".intel_syntax noprefix\n.text\n.global external_write\nexternal_write:\n  mov rax, 1\n  mov rdi, 1\n  lea rsi, [rip + message]\n  mov rdx, 14\n  syscall\n  ret\n.section .rodata\nmessage:\n  .ascii \"linked input!\\n\"\n",
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args([
+            "run",
+            "--link-input",
+            provider_object.to_str().unwrap(),
+            source.to_str().unwrap(),
+            "--",
+            "--not-a-subsea-option",
+        ])
+        .output()
+        .expect("failed to start subsea");
+    let after = build_dirs();
+
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"linked input!\n");
+    assert_eq!(before, after);
+}
+
+#[test]
+fn aarch64_linux_run_accepts_link_input_when_tools_are_available() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    if !aarch64_tools_available() {
+        return;
+    }
+
+    let before = build_dirs();
+    let temp = TestDir::new("aarch64-linux-link-input-run");
+    let source = temp.path().join("main.ss");
+    let provider_asm = temp.path().join("provider.s");
+    let provider_object = temp.path().join("provider.o");
+
+    std::fs::write(
+        &source,
+        "main: {\n  asm `bl external_write`\n  linux.exit 0\n}\n",
+    )
+    .unwrap();
+    assemble_aarch64_object(
+        &provider_asm,
+        &provider_object,
+        ".text\n.global external_write\nexternal_write:\n  mov x0, #1\n  adrp x1, message\n  add x1, x1, :lo12:message\n  mov x2, #13\n  mov x8, #64\n  svc #0\n  ret\n.section .rodata\nmessage:\n  .ascii \"aarch linked\\n\"\n",
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args([
+            "run",
+            "-t",
+            "aarch",
+            "--runner",
+            "qemu-aarch64",
+            "--link-input",
+            provider_object.to_str().unwrap(),
+            source.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to start subsea");
+    let after = build_dirs();
+
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"aarch linked\n");
+    assert_eq!(before, after);
+}
+
+#[test]
+fn freestanding_link_input_requires_linker_script() {
     let _guard = CLI_LOCK.lock().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
         .args([
@@ -1657,6 +1778,42 @@ fn write_tool(path: &Path, body: &str) {
     let mut permissions = std::fs::metadata(path).unwrap().permissions();
     permissions.set_mode(0o755);
     std::fs::set_permissions(path, permissions).unwrap();
+}
+
+fn assemble_x86_object(asm_path: &Path, object_path: &Path, source: &str) {
+    std::fs::write(asm_path, source).unwrap();
+    let output = Command::new("as")
+        .args([
+            asm_path.to_str().unwrap(),
+            "-o",
+            object_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run as");
+
+    assert!(
+        output.status.success(),
+        "assembler stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assemble_aarch64_object(asm_path: &Path, object_path: &Path, source: &str) {
+    std::fs::write(asm_path, source).unwrap();
+    let output = Command::new("aarch64-linux-gnu-as")
+        .args([
+            asm_path.to_str().unwrap(),
+            "-o",
+            object_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run aarch64-linux-gnu-as");
+
+    assert!(
+        output.status.success(),
+        "assembler stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 fn assert_no_build_or_staged_output(path: &Path) {
