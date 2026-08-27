@@ -583,7 +583,7 @@ mod tests {
                 name: "rax".to_owned(),
                 width: crate::ast::MemoryWidth::U64,
             }],
-            clobbers: vec!["rcx".to_owned()],
+            effects: vec!["rcx".to_owned()],
         };
         let program = crate::ast::Program {
             imports: Vec::new(),

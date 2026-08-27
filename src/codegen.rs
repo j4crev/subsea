@@ -89,12 +89,12 @@ fn validate_target_registers(
                 }
             }
 
-            let mut clobber_families = HashSet::new();
-            for clobber in &contract.clobbers {
-                if !target.is_register(clobber) {
+            let mut effect_families = HashSet::new();
+            for effect in &contract.effects {
+                if !target.is_register(effect) {
                     return Err(at_label(
                         Diagnostic::new(format!(
-                            "Register {clobber:?} is not available on target {}",
+                            "Register {effect:?} is not available on target {}",
                             target.name()
                         )),
                         origins,
@@ -102,13 +102,13 @@ fn validate_target_registers(
                     ));
                 }
 
-                let Some(family) = target.register_family(clobber) else {
+                let Some(family) = target.register_family(effect) else {
                     continue;
                 };
-                if !clobber_families.insert(family.clone()) {
+                if !effect_families.insert(family.clone()) {
                     return Err(at_label(
                         Diagnostic::new(format!(
-                            "Register {clobber:?} is duplicated in function clobbers"
+                            "Register {effect:?} is duplicated in function effects"
                         )),
                         origins,
                         &label.name,
@@ -117,7 +117,7 @@ fn validate_target_registers(
                 if output_families.contains(&family) {
                     return Err(at_label(
                         Diagnostic::new(format!(
-                            "Output register family {family:?} cannot also be a clobber"
+                            "Output register family {family:?} cannot also be an effect"
                         )),
                         origins,
                         &label.name,
@@ -126,7 +126,7 @@ fn validate_target_registers(
                 if target.stack_pointer_family().as_ref() == Some(&family) {
                     return Err(at_label(
                         Diagnostic::new(format!(
-                            "Function {:?} clobber register {clobber:?} cannot be the stack pointer",
+                            "Function {:?} effect register {effect:?} cannot be the stack pointer",
                             label.name
                         )),
                         origins,
@@ -140,7 +140,7 @@ fn validate_target_registers(
                 {
                     return Err(at_label(
                         Diagnostic::new(format!(
-                            "Function {:?} clobber register {clobber:?} cannot be callee-saved on target {}",
+                            "Function {:?} effect register {effect:?} cannot be callee-saved on target {}",
                             label.name,
                             target.name()
                         )),

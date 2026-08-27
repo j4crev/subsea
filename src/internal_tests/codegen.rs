@@ -101,7 +101,7 @@ fn helper_program(instructions: Vec<Instruction>, contract: FunctionContract) ->
     }
 }
 
-fn u64_contract(inputs: &[&str], outputs: &[&str], clobbers: &[&str]) -> FunctionContract {
+fn u64_contract(inputs: &[&str], outputs: &[&str], effects: &[&str]) -> FunctionContract {
     FunctionContract {
         inputs: inputs
             .iter()
@@ -117,7 +117,7 @@ fn u64_contract(inputs: &[&str], outputs: &[&str], clobbers: &[&str]) -> Functio
                 width: MemoryWidth::U64,
             })
             .collect(),
-        clobbers: clobbers.iter().map(|name| s(name)).collect(),
+        effects: effects.iter().map(|name| s(name)).collect(),
     }
 }
 
@@ -296,7 +296,7 @@ fn validates_contract_register_target_and_width() {
             name: s("rax"),
             width: MemoryWidth::U64,
         }],
-        clobbers: Vec::new(),
+        effects: Vec::new(),
     });
 
     let error = emit_target_asm_with_origins(
@@ -317,7 +317,7 @@ fn validates_contract_register_target_and_width() {
             width: MemoryWidth::U32,
         }],
         outputs: Vec::new(),
-        clobbers: Vec::new(),
+        effects: Vec::new(),
     });
 
     let error = emit_target_asm_with_origins(
@@ -348,7 +348,7 @@ fn validates_contract_register_alias_overlaps() {
             },
         ],
         outputs: Vec::new(),
-        clobbers: Vec::new(),
+        effects: Vec::new(),
     });
 
     let error = emit_target_asm_with_origins(
@@ -369,7 +369,7 @@ fn validates_contract_register_alias_overlaps() {
             name: s("rax"),
             width: MemoryWidth::U64,
         }],
-        clobbers: vec![s("eax")],
+        effects: vec![s("eax")],
     });
 
     let error = emit_target_asm_with_origins(
@@ -381,7 +381,7 @@ fn validates_contract_register_alias_overlaps() {
     .unwrap_err();
     assert_eq!(
         error.message,
-        "Output register family \"rax\" cannot also be a clobber"
+        "Output register family \"rax\" cannot also be an effect"
     );
 }
 
@@ -410,7 +410,7 @@ fn validates_contract_pair_register_usage() {
             name: s("rax"),
             width: MemoryWidth::U64,
         }],
-        clobbers: Vec::new(),
+        effects: Vec::new(),
     });
 
     let error = emit_target_asm_with_origins(
@@ -704,7 +704,7 @@ fn contracted_x86_calls_require_stack_alignment() {
 }
 
 #[test]
-fn contracted_functions_reject_callee_saved_outputs_clobbers_and_writes() {
+fn contracted_functions_reject_callee_saved_outputs_effects_and_writes() {
     let mut program = helper_program(
         vec![
             Instruction::Assign {
@@ -738,7 +738,7 @@ fn contracted_functions_reject_callee_saved_outputs_clobbers_and_writes() {
     .unwrap_err();
     assert_eq!(
         error.message,
-        "Function \"helper\" clobber register \"rbx\" cannot be callee-saved on target x86"
+        "Function \"helper\" effect register \"rbx\" cannot be callee-saved on target x86"
     );
 
     program.labels[1].contract = Some(u64_contract(&[], &["rsp"], &[]));

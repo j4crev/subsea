@@ -473,7 +473,7 @@ pub(crate) fn validate_function_contract_body(
     );
     allowed.extend(
         contract
-            .clobbers
+            .effects
             .iter()
             .filter_map(|value| target.register_family(value)),
     );
@@ -531,7 +531,7 @@ pub(crate) fn validate_function_contract_body(
                             .iter()
                             .map(|value| value.name.as_str()),
                     )
-                    .chain(callee_contract.clobbers.iter().map(String::as_str))
+                    .chain(callee_contract.effects.iter().map(String::as_str))
                 {
                     let Some(family) = target.register_family(register) else {
                         continue;

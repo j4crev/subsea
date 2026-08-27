@@ -565,17 +565,17 @@ impl Parser {
         } else {
             vec![self.parse_contract_register()?]
         };
-        let mut clobbers = Vec::new();
+        let mut effects = Vec::new();
         if matches!(self.peek(), Some(Token::LBracket)) {
             self.advance();
             while !matches!(self.peek(), Some(Token::RBracket)) {
-                clobbers.push(self.expect_register("clobber register")?);
+                effects.push(self.expect_register("effect register")?);
                 if !matches!(self.peek(), Some(Token::Comma)) {
                     break;
                 }
                 self.advance();
             }
-            self.expect(Token::RBracket, "Expected ']' after clobber registers")?;
+            self.expect(Token::RBracket, "Expected ']' after contract effects")?;
         }
         let mut inputs_seen = HashSet::new();
         for register in &inputs {
@@ -595,17 +595,17 @@ impl Parser {
                 ));
             }
         }
-        let mut clobbers_seen = HashSet::new();
-        for register in &clobbers {
-            if !clobbers_seen.insert(register.as_str()) {
+        let mut effects_seen = HashSet::new();
+        for register in &effects {
+            if !effects_seen.insert(register.as_str()) {
                 return Err(format!(
-                    "Register {:?} is duplicated in function clobbers",
+                    "Register {:?} is duplicated in function effects",
                     register
                 ));
             }
             if outputs_seen.contains(register.as_str()) {
                 return Err(format!(
-                    "Output register {:?} cannot also be a clobber",
+                    "Output register {:?} cannot also be an effect",
                     register
                 ));
             }
@@ -613,7 +613,7 @@ impl Parser {
         Ok(Some(FunctionContract {
             inputs,
             outputs,
-            clobbers,
+            effects,
         }))
     }
 

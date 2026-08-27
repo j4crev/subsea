@@ -55,7 +55,7 @@ fn parses_and_retains_function_contract() {
                 name: s("rax"),
                 width: MemoryWidth::U64,
             }],
-            clobbers: vec![s("rcx")],
+            effects: vec![s("rcx")],
         })
     );
 }

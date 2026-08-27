@@ -84,7 +84,7 @@ pub struct Label {
 pub struct FunctionContract {
     pub inputs: Vec<ContractRegister>,
     pub outputs: Vec<ContractRegister>,
-    pub clobbers: Vec<String>,
+    pub effects: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Clone)]
