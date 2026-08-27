@@ -695,7 +695,10 @@ fn command_help_uses_stdout_and_documents_accepted_options() {
     let _guard = CLI_LOCK.lock().unwrap();
     for (command, expected) in [
         ("run", ["--target", "--runner", "Linux targets"]),
-        ("build", ["--timings", "--link-input", "--format binary"]),
+        (
+            "build",
+            ["--timings", "--format archive", "--format object"],
+        ),
         ("emit-asm", ["--annotate", "--entry", "aarch-free"]),
     ] {
         for args in [
@@ -1022,6 +1025,185 @@ fn freestanding_build_writes_object_file() {
 
     assert!(file_output.status.success());
     assert!(String::from_utf8_lossy(&file_output.stdout).contains("relocatable"));
+}
+
+#[test]
+fn linux_build_format_object_writes_object_file() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let before = build_dirs();
+    let output_path =
+        std::env::temp_dir().join(format!("subsea-test-linux-object-{}.o", std::process::id()));
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args(["build", "--format", "object", "-o"])
+        .arg(&output_path)
+        .arg("tests/fixtures/main.ss")
+        .output()
+        .expect("failed to start subsea");
+    let after = build_dirs();
+
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Wrote object file:"));
+
+    let file_output = Command::new("file")
+        .arg(&output_path)
+        .output()
+        .expect("failed to run file");
+    let _ = std::fs::remove_file(&output_path);
+    remove_build_dirs(after.difference(&before));
+
+    assert!(file_output.status.success());
+    assert!(String::from_utf8_lossy(&file_output.stdout).contains("relocatable"));
+}
+
+#[test]
+fn object_format_rejects_link_only_options() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    for (args, expected) in [
+        (
+            vec![
+                "build",
+                "--format",
+                "object",
+                "--link-input",
+                "extra.o",
+                "tests/fixtures/main.ss",
+            ],
+            "--format object cannot be combined with --link-input",
+        ),
+        (
+            vec![
+                "build",
+                "-t",
+                "x86-free",
+                "--format",
+                "object",
+                "-T",
+                "tests/fixtures/kernel.ld",
+                "tests/fixtures/hlt.ss",
+            ],
+            "--format object cannot be combined with --linker-script/-T",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+            .args(args)
+            .output()
+            .expect("failed to start subsea");
+
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "missing {expected:?} in:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn linux_build_format_archive_writes_static_archive() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let before = build_dirs();
+    let output_path = std::env::temp_dir().join(format!(
+        "subsea-test-linux-archive-{}.a",
+        std::process::id()
+    ));
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args(["build", "--format", "archive", "-o"])
+        .arg(&output_path)
+        .arg("tests/fixtures/main.ss")
+        .output()
+        .expect("failed to start subsea");
+    let after = build_dirs();
+
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Wrote static archive:"));
+
+    let archive_output = Command::new("ar")
+        .arg("t")
+        .arg(&output_path)
+        .output()
+        .expect("failed to run ar");
+    let _ = std::fs::remove_file(&output_path);
+    remove_build_dirs(after.difference(&before));
+
+    assert!(archive_output.status.success());
+    assert_eq!(String::from_utf8_lossy(&archive_output.stdout), "main.o\n");
+}
+
+#[test]
+fn archive_format_rejects_link_only_options() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args([
+            "build",
+            "--format",
+            "archive",
+            "--link-input",
+            "extra.o",
+            "tests/fixtures/main.ss",
+        ])
+        .output()
+        .expect("failed to start subsea");
+
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("--format archive cannot be combined with --link-input")
+    );
+}
+
+#[test]
+fn extern_archive_links_into_consumer() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let temp = TestDir::new("extern-archive");
+    let provider = temp.path().join("provider.ss");
+    let consumer = temp.path().join("consumer.ss");
+    let archive = temp.path().join("libprovider.a");
+
+    std::fs::write(
+        &provider,
+        "extern add_one: (rdi:u64) -> rax:u64 {\n  rax = rdi + 1\n  ret\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &consumer,
+        "extern add_one: (rdi:u64) -> rax:u64\nmain: {\n  rdi = 41\n  call add_one\n  linux.print rax\n  linux.exit 0\n}\n",
+    )
+    .unwrap();
+
+    let build = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args(["build", "--format", "archive", "-o"])
+        .arg(&archive)
+        .arg(&provider)
+        .output()
+        .expect("failed to build provider archive");
+    assert!(
+        build.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let run = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .arg("run")
+        .arg("--link-input")
+        .arg(&archive)
+        .arg(&consumer)
+        .output()
+        .expect("failed to run consumer");
+
+    assert!(
+        run.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42");
 }
 
 #[test]

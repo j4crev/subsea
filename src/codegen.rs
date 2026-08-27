@@ -1,6 +1,6 @@
 //! Target dispatch and shared diagnostic validation.
 
-use crate::ast::{AssignmentTarget, AssignmentValue, Instruction, Program};
+use crate::ast::{ContractRegister, Program};
 use crate::diagnostic::{Diagnostic, ProgramOrigins};
 use crate::lower;
 use crate::parser::validate_program_symbols;
@@ -24,6 +24,10 @@ pub fn validate_program_with_diagnostics_for_target(
         .map(|label| label.name.as_str())
         .collect();
     for label in &program.labels {
+        if label.external && label.instructions.is_empty() {
+            continue;
+        }
+
         let stack = crate::analysis::build_stack_frame_from_layout(
             &lower::lower_stack_layout(label),
             target.spec().stack_alignment,
@@ -47,56 +51,128 @@ fn validate_target_registers(
     target: Target,
     origins: &ProgramOrigins,
 ) -> Result<(), Diagnostic> {
+    let contracts: std::collections::HashMap<&str, &crate::ast::FunctionContract> = program
+        .labels
+        .iter()
+        .filter_map(|label| {
+            label
+                .contract
+                .as_ref()
+                .map(|contract| (label.name.as_str(), contract))
+        })
+        .collect();
     for label in &program.labels {
+        let stack = crate::analysis::build_stack_frame_from_layout(
+            &lower::lower_stack_layout(label),
+            target.spec().stack_alignment,
+        );
+        if let Some(contract) = &label.contract {
+            validate_contract_register_list(
+                &label.name,
+                "input",
+                &contract.inputs,
+                target,
+                origins,
+            )?;
+            validate_contract_register_list(
+                &label.name,
+                "output",
+                &contract.outputs,
+                target,
+                origins,
+            )?;
+
+            let mut output_families = HashSet::new();
+            for output in &contract.outputs {
+                if let Some(family) = target.register_family(&output.name) {
+                    output_families.insert(family);
+                }
+            }
+
+            let mut clobber_families = HashSet::new();
+            for clobber in &contract.clobbers {
+                if !target.is_register(clobber) {
+                    return Err(at_label(
+                        Diagnostic::new(format!(
+                            "Register {clobber:?} is not available on target {}",
+                            target.name()
+                        )),
+                        origins,
+                        &label.name,
+                    ));
+                }
+
+                let Some(family) = target.register_family(clobber) else {
+                    continue;
+                };
+                if !clobber_families.insert(family.clone()) {
+                    return Err(at_label(
+                        Diagnostic::new(format!(
+                            "Register {clobber:?} is duplicated in function clobbers"
+                        )),
+                        origins,
+                        &label.name,
+                    ));
+                }
+                if output_families.contains(&family) {
+                    return Err(at_label(
+                        Diagnostic::new(format!(
+                            "Output register family {family:?} cannot also be a clobber"
+                        )),
+                        origins,
+                        &label.name,
+                    ));
+                }
+                if target.stack_pointer_family().as_ref() == Some(&family) {
+                    return Err(at_label(
+                        Diagnostic::new(format!(
+                            "Function {:?} clobber register {clobber:?} cannot be the stack pointer",
+                            label.name
+                        )),
+                        origins,
+                        &label.name,
+                    ));
+                }
+                if target
+                    .callee_saved_register_families()
+                    .iter()
+                    .any(|callee_saved| callee_saved == &family)
+                {
+                    return Err(at_label(
+                        Diagnostic::new(format!(
+                            "Function {:?} clobber register {clobber:?} cannot be callee-saved on target {}",
+                            label.name,
+                            target.name()
+                        )),
+                        origins,
+                        &label.name,
+                    ));
+                }
+            }
+
+            if !label.external || !label.instructions.is_empty() {
+                crate::analysis::validate_function_contract_body(
+                    &label.name,
+                    contract,
+                    &label.instructions,
+                    &contracts,
+                    target,
+                    &stack,
+                )
+                .map_err(|message| at_label(Diagnostic::new(message), origins, &label.name))?;
+            }
+        }
+
         for (index, instruction) in label.instructions.iter().enumerate() {
             let mut invalid = None;
-            instruction.visit_operands(|operand| {
+            instruction.visit_registers(|register| {
                 if invalid.is_some() {
                     return;
                 }
-                operand.visit_registers(|register| {
-                    if invalid.is_none() && !target.is_register(register) {
-                        invalid = Some(register.to_owned());
-                    }
-                });
+                if !target.is_register(register) {
+                    invalid = Some(register.to_owned());
+                }
             });
-
-            if invalid.is_none() {
-                match instruction {
-                    Instruction::Assign {
-                        dst: AssignmentTarget::RegisterPair(pair),
-                        ..
-                    }
-                    | Instruction::AssignIf {
-                        dst: AssignmentTarget::RegisterPair(pair),
-                        ..
-                    } => {
-                        for register in [&pair.high, &pair.low] {
-                            if !target.is_register(register) {
-                                invalid = Some(register.clone());
-                                break;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            if let (
-                None,
-                Instruction::Assign {
-                    value: AssignmentValue::PairBinary { lhs, rhs, .. },
-                    ..
-                },
-            ) = (&invalid, instruction)
-            {
-                for register in [&lhs.high, &lhs.low, &rhs.high, &rhs.low] {
-                    if !target.is_register(register) {
-                        invalid = Some(register.clone());
-                        break;
-                    }
-                }
-            }
 
             if let Some(register) = invalid {
                 return Err(at_instruction(
@@ -115,6 +191,83 @@ fn validate_target_registers(
     Ok(())
 }
 
+fn validate_contract_register_list(
+    label: &str,
+    role: &str,
+    registers: &[ContractRegister],
+    target: Target,
+    origins: &ProgramOrigins,
+) -> Result<(), Diagnostic> {
+    let mut families = HashSet::new();
+    let callee_saved: HashSet<String> = target
+        .callee_saved_register_families()
+        .into_iter()
+        .collect();
+    let stack_pointer = target.stack_pointer_family();
+    for register in registers {
+        if !target.is_register(&register.name) {
+            return Err(at_label(
+                Diagnostic::new(format!(
+                    "Register {:?} is not available on target {}",
+                    register.name,
+                    target.name()
+                )),
+                origins,
+                label,
+            ));
+        }
+
+        if !target.register_accepts_width(&register.name, register.width) {
+            return Err(at_label(
+                Diagnostic::new(format!(
+                    "Function {label:?} {role} register {:?} cannot use width {} on target {}",
+                    register.name,
+                    register.width.name(),
+                    target.name()
+                )),
+                origins,
+                label,
+            ));
+        }
+
+        let Some(family) = target.register_family(&register.name) else {
+            continue;
+        };
+        if !families.insert(family.clone()) {
+            return Err(at_label(
+                Diagnostic::new(format!(
+                    "Register family {family:?} is duplicated in function {role}s"
+                )),
+                origins,
+                label,
+            ));
+        }
+        if role == "output" && stack_pointer.as_ref() == Some(&family) {
+            return Err(at_label(
+                Diagnostic::new(format!(
+                    "Function {label:?} output register {:?} cannot be the stack pointer",
+                    register.name
+                )),
+                origins,
+                label,
+            ));
+        }
+        if role == "output" && callee_saved.contains(&family) {
+            return Err(at_label(
+                Diagnostic::new(format!(
+                    "Function {label:?} output register {:?} cannot be callee-saved on target {}",
+                    register.name,
+                    target.name()
+                )),
+                origins,
+                label,
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 fn at_instruction(
     diagnostic: Diagnostic,
     origins: &ProgramOrigins,
@@ -123,6 +276,12 @@ fn at_instruction(
 ) -> Diagnostic {
     origins
         .instruction_span(label, index)
+        .map_or(diagnostic.clone(), |span| diagnostic.at(span))
+}
+
+fn at_label(diagnostic: Diagnostic, origins: &ProgramOrigins, label: &str) -> Diagnostic {
+    origins
+        .label_span(label)
         .map_or(diagnostic.clone(), |span| diagnostic.at(span))
 }
 

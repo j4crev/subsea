@@ -1,6 +1,7 @@
 pub(crate) mod aarch64;
 pub(crate) mod x86_64;
 
+use crate::ast::MemoryWidth;
 use crate::diagnostic::{ProgramOrigins, Span};
 
 pub(crate) struct AnnotationCollector {
@@ -150,6 +151,7 @@ pub struct TargetSpec {
     pub pointer_alignment: usize,
     pub linker_emulation: &'static str,
     pub assembler: &'static str,
+    pub archiver: &'static str,
     pub linker: &'static str,
     pub objcopy: &'static str,
     pub stack_alignment: usize,
@@ -276,6 +278,47 @@ impl Target {
             Architecture::AArch64 => aarch64::is_register(name),
         }
     }
+
+    pub(crate) fn register_family(self, name: &str) -> Option<String> {
+        match self.spec().architecture {
+            Architecture::X86_64 => x86_64::family(name).map(str::to_owned),
+            Architecture::AArch64 => aarch64::family(name),
+        }
+    }
+
+    pub(crate) fn register_accepts_width(self, name: &str, width: MemoryWidth) -> bool {
+        if width.is_float() {
+            let bits = (width.size() * 8) as u8;
+            return match self.spec().architecture {
+                Architecture::X86_64 => x86_64::float_width_bits(name),
+                Architecture::AArch64 => aarch64::float_width_bits(name),
+            }
+            .is_some_and(|widths| widths.contains(&bits));
+        }
+
+        let bits = if width == MemoryWidth::Ptr {
+            self.spec().pointer_width
+        } else {
+            (width.size() * 8) as u8
+        };
+
+        (match self.spec().architecture {
+            Architecture::X86_64 => x86_64::integer_width_bits(name),
+            Architecture::AArch64 => aarch64::integer_width_bits(name),
+        }) == Some(bits)
+    }
+
+    pub(crate) fn callee_saved_register_families(self) -> Vec<String> {
+        self.spec()
+            .callee_saved_registers
+            .iter()
+            .filter_map(|register| self.register_family(register))
+            .collect()
+    }
+
+    pub(crate) fn stack_pointer_family(self) -> Option<String> {
+        self.register_family(self.spec().stack_pointer)
+    }
 }
 
 fn x86_64_spec(
@@ -289,6 +332,7 @@ fn x86_64_spec(
         pointer_alignment: 8,
         linker_emulation: "elf_x86_64",
         assembler: "as",
+        archiver: "ar",
         linker: "ld",
         objcopy: "objcopy",
         stack_alignment: 16,
@@ -329,6 +373,7 @@ fn aarch64_spec(
         pointer_alignment: 8,
         linker_emulation: "aarch64elf",
         assembler: "aarch64-linux-gnu-as",
+        archiver: "aarch64-linux-gnu-ar",
         linker: "aarch64-linux-gnu-ld",
         objcopy: "aarch64-linux-gnu-objcopy",
         stack_alignment: 16,

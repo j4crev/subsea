@@ -73,6 +73,8 @@ fn lower_label(label: &crate::ast::Label) -> Result<ir::Label, LoweringError> {
 
     Ok(ir::Label {
         name: label.name.clone(),
+        external: label.external,
+        contract: label.contract.clone(),
         stack: lower_stack_layout(label),
         instructions,
     })
@@ -517,6 +519,8 @@ mod tests {
             data: Vec::new(),
             memory: Vec::new(),
             labels: vec![crate::ast::Label {
+                external: false,
+                contract: None,
                 name: "main".to_owned(),
                 instructions,
             }],
@@ -566,6 +570,38 @@ mod tests {
                 condition: Some(ir::Condition::Compare { .. })
             } if name == ".done"
         ));
+    }
+
+    #[test]
+    fn lowers_function_contracts() {
+        let contract = crate::ast::FunctionContract {
+            inputs: vec![crate::ast::ContractRegister {
+                name: "rdi".to_owned(),
+                width: crate::ast::MemoryWidth::U64,
+            }],
+            outputs: vec![crate::ast::ContractRegister {
+                name: "rax".to_owned(),
+                width: crate::ast::MemoryWidth::U64,
+            }],
+            clobbers: vec!["rcx".to_owned()],
+        };
+        let program = crate::ast::Program {
+            imports: Vec::new(),
+            exports: Vec::new(),
+            entry: "main".to_owned(),
+            data: Vec::new(),
+            memory: Vec::new(),
+            labels: vec![crate::ast::Label {
+                external: false,
+                name: "main".to_owned(),
+                contract: Some(contract.clone()),
+                instructions: vec![Instruction::Ret],
+            }],
+        };
+
+        let lowered = lower_program(&program).unwrap();
+
+        assert_eq!(lowered.labels[0].contract, Some(contract));
     }
 
     #[test]

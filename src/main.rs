@@ -26,7 +26,7 @@ mod internal_tests;
 use crate::codegen::Target;
 use crate::codegen::emit_target_asm_with_origins_options;
 use crate::driver::{
-    BuildOutputKind, FreestandingLinkOptions, FreestandingOutputFormat,
+    BuildOutputKind, FreestandingLinkOptions, FreestandingOutputFormat, build_archive_for_target,
     build_executable_for_target, build_freestanding_executable, build_object_for_target,
     build_run_executable, run_executable,
 };
@@ -86,14 +86,15 @@ Options:
       --entry <SYMBOL>        Set the entry symbol (freestanding targets only)
   -T, --linker-script <PATH>  Link with a script (freestanding targets only)
       --link-input <PATH>     Add an object or archive to the link; repeatable
-      --format <FORMAT>       Output format: elf (default) or binary
+      --format <FORMAT>       Output format: elf (default), object, archive, or binary
       --linker <PROGRAM>      Use PROGRAM to link (freestanding targets only)
   -h, --help                  Print help
 
 Restrictions:
-  Linux targets produce an executable and reject freestanding-only options except --link-input.
-  A freestanding build without --linker-script produces an object file.
+  Linux targets produce an executable unless --format object is used.
+  A freestanding build without --linker-script, or with --format object, produces an object file.
   Freestanding --link-input requires --linker-script.
+  --format object and --format archive cannot be combined with link-only options.
   --format binary requires a freestanding target and --linker-script; objcopy is run.
 ";
 
@@ -136,19 +137,27 @@ fn main() {
         }) => {
             let started = Instant::now();
 
-            match compile_to_asm_with_timings(&source_path, target, entry_symbol.as_deref(), false)
-                .and_then(|compilation| {
-                    build_output(
-                        &compilation.asm,
-                        target,
-                        output_path.as_deref(),
-                        linker_script.as_deref(),
-                        &link_inputs,
-                        output_format,
-                        &linker,
-                    )
-                    .map(|build| (compilation.timings, build))
-                }) {
+            let require_main = build_requires_main(target, linker_script.as_deref(), output_format);
+
+            match compile_to_asm_with_timings(
+                &source_path,
+                target,
+                entry_symbol.as_deref(),
+                false,
+                require_main,
+            )
+            .and_then(|compilation| {
+                build_output(
+                    &compilation.asm,
+                    target,
+                    output_path.as_deref(),
+                    linker_script.as_deref(),
+                    &link_inputs,
+                    output_format,
+                    &linker,
+                )
+                .map(|build| (compilation.timings, build))
+            }) {
                 Ok((compile_timings, output)) => {
                     let total = started.elapsed();
 
@@ -159,6 +168,7 @@ fn main() {
                     let output_label = match output.output_kind {
                         BuildOutputKind::Executable => "executable",
                         BuildOutputKind::Object => "object file",
+                        BuildOutputKind::Archive => "static archive",
                         BuildOutputKind::Binary => "binary",
                     };
 
@@ -250,6 +260,8 @@ enum HelpTopic {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BuildOutputFormat {
     Elf,
+    Object,
+    Archive,
     Binary,
 }
 
@@ -506,6 +518,12 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
     validate_linker_script_target(target, linker_script.as_deref())?;
     validate_format_target(target, output_format)?;
     validate_linker_target(target, linker_provided)?;
+    validate_unlinked_format_has_no_link_options(
+        output_format,
+        linker_script.as_deref(),
+        &link_inputs,
+        linker_provided,
+    )?;
     validate_link_inputs_require_linker_script(target, &link_inputs, linker_script.as_deref())?;
     validate_binary_requires_linker_script(output_format, linker_script.as_deref())?;
 
@@ -646,6 +664,46 @@ fn validate_link_inputs_require_linker_script(
     Ok(())
 }
 
+fn validate_unlinked_format_has_no_link_options(
+    output_format: BuildOutputFormat,
+    linker_script: Option<&std::path::Path>,
+    link_inputs: &[PathBuf],
+    linker_provided: bool,
+) -> Result<(), String> {
+    if !matches!(
+        output_format,
+        BuildOutputFormat::Object | BuildOutputFormat::Archive
+    ) {
+        return Ok(());
+    }
+
+    let format = match output_format {
+        BuildOutputFormat::Object => "object",
+        BuildOutputFormat::Archive => "archive",
+        BuildOutputFormat::Elf | BuildOutputFormat::Binary => unreachable!(),
+    };
+
+    if linker_script.is_some() {
+        return Err(format!(
+            "--format {format} cannot be combined with --linker-script/-T"
+        ));
+    }
+
+    if !link_inputs.is_empty() {
+        return Err(format!(
+            "--format {format} cannot be combined with --link-input"
+        ));
+    }
+
+    if linker_provided {
+        return Err(format!(
+            "--format {format} cannot be combined with --linker"
+        ));
+    }
+
+    Ok(())
+}
+
 fn validate_binary_requires_linker_script(
     output_format: BuildOutputFormat,
     linker_script: Option<&std::path::Path>,
@@ -662,9 +720,11 @@ fn validate_binary_requires_linker_script(
 fn parse_build_output_format(format: &str) -> Result<BuildOutputFormat, String> {
     match format {
         "elf" => Ok(BuildOutputFormat::Elf),
+        "object" => Ok(BuildOutputFormat::Object),
+        "archive" => Ok(BuildOutputFormat::Archive),
         "binary" => Ok(BuildOutputFormat::Binary),
         _ => Err(format!(
-            "Unknown output format {format:?}; expected elf or binary"
+            "Unknown output format {format:?}; expected elf, object, archive, or binary"
         )),
     }
 }
@@ -703,6 +763,22 @@ fn build_output(
     output_format: BuildOutputFormat,
     linker: &str,
 ) -> Result<driver::BuildOutput, String> {
+    if output_format == BuildOutputFormat::Object {
+        let object_path = output_path
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| std::path::Path::new("target").join("subsea").join("main.o"));
+
+        return build_object_for_target(asm, target, &object_path);
+    }
+
+    if output_format == BuildOutputFormat::Archive {
+        let archive_path = output_path
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| std::path::Path::new("target").join("subsea").join("main.a"));
+
+        return build_archive_for_target(asm, target, &archive_path);
+    }
+
     if target.is_freestanding() {
         if let Some(linker_script) = linker_script {
             let output_path = output_path
@@ -732,9 +808,22 @@ fn build_output(
     }
 }
 
+fn build_requires_main(
+    target: Target,
+    linker_script: Option<&std::path::Path>,
+    output_format: BuildOutputFormat,
+) -> bool {
+    !matches!(
+        output_format,
+        BuildOutputFormat::Object | BuildOutputFormat::Archive
+    ) && (!target.is_freestanding() || linker_script.is_some())
+}
+
 fn default_freestanding_link_output(output_format: BuildOutputFormat) -> PathBuf {
     let file_name = match output_format {
         BuildOutputFormat::Elf => "main",
+        BuildOutputFormat::Object => "main.o",
+        BuildOutputFormat::Archive => "main.a",
         BuildOutputFormat::Binary => "main.bin",
     };
 
@@ -747,6 +836,8 @@ impl From<BuildOutputFormat> for FreestandingOutputFormat {
     fn from(format: BuildOutputFormat) -> Self {
         match format {
             BuildOutputFormat::Elf => Self::Elf,
+            BuildOutputFormat::Object => Self::Elf,
+            BuildOutputFormat::Archive => Self::Elf,
             BuildOutputFormat::Binary => Self::Binary,
         }
     }
@@ -758,7 +849,7 @@ fn compile_to_asm(
     entry_symbol: Option<&str>,
     annotate: bool,
 ) -> Result<String, String> {
-    compile_to_asm_with_timings(source_path, target, entry_symbol, annotate)
+    compile_to_asm_with_timings(source_path, target, entry_symbol, annotate, true)
         .map(|compilation| compilation.asm)
 }
 
@@ -777,10 +868,11 @@ fn compile_to_asm_with_timings(
     target: Target,
     entry_symbol: Option<&str>,
     annotate: bool,
+    require_main: bool,
 ) -> Result<CompilationOutput, String> {
     let source_path = PathBuf::from(source_path);
     let load_started = Instant::now();
-    let loaded = imports::load_program_with_origins(&source_path)?;
+    let loaded = imports::load_program_with_origins_options(&source_path, require_main)?;
     let program = loaded.program;
     let load_parse = load_started.elapsed();
 
@@ -816,6 +908,9 @@ fn print_build_timings(
     println!("  assemble:               {:?}", build_timings.assemble);
     if let Some(link) = build_timings.link {
         println!("  link:                   {link:?}");
+    }
+    if let Some(archive) = build_timings.archive {
+        println!("  archive:                {archive:?}");
     }
     if let Some(objcopy) = build_timings.objcopy {
         println!("  objcopy:                {objcopy:?}");
@@ -926,6 +1021,70 @@ mod tests {
             .collect();
 
         assert!(parse_cli(args).is_ok());
+    }
+
+    #[test]
+    fn build_parses_object_format_and_rejects_link_only_object_options() {
+        let args = ["build", "--format", "object", "main.ss"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let CommandLine::Build { output_format, .. } = parse_cli(args).unwrap() else {
+            panic!("expected build command");
+        };
+        assert!(output_format == BuildOutputFormat::Object);
+
+        let args = [
+            "build",
+            "--format",
+            "object",
+            "--link-input",
+            "extra.o",
+            "main.ss",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        match parse_cli(args) {
+            Ok(_) => panic!("expected object format link-input rejection"),
+            Err(error) => assert_eq!(
+                error,
+                "--format object cannot be combined with --link-input"
+            ),
+        }
+    }
+
+    #[test]
+    fn build_parses_archive_format_and_rejects_link_only_archive_options() {
+        let args = ["build", "--format", "archive", "main.ss"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let CommandLine::Build { output_format, .. } = parse_cli(args).unwrap() else {
+            panic!("expected build command");
+        };
+        assert!(output_format == BuildOutputFormat::Archive);
+
+        let args = [
+            "build",
+            "--format",
+            "archive",
+            "--link-input",
+            "extra.o",
+            "main.ss",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        match parse_cli(args) {
+            Ok(_) => panic!("expected archive format link-input rejection"),
+            Err(error) => assert_eq!(
+                error,
+                "--format archive cannot be combined with --link-input"
+            ),
+        }
     }
 
     #[test]

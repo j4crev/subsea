@@ -324,9 +324,18 @@ fn emit_ir_x86_64_asm_impl(
     emit_rodata(&mut asm, &strings.all, &strings.floats);
     asm::text(&mut asm);
     asm::global(&mut asm, entry_symbol);
+    for label in &program.labels {
+        if label.external && !label.instructions.is_empty() {
+            asm::global(&mut asm, &labels.emit_label(&label.name));
+        }
+    }
     asm.push('\n');
 
     for label in &program.labels {
+        if label.external && label.instructions.is_empty() {
+            continue;
+        }
+
         let stack = build_stack_frame_from_layout(&label.stack, target.spec().stack_alignment);
 
         if let Some(origins) = origins {

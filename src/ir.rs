@@ -1,5 +1,6 @@
 use crate::ast::{
-    BitwiseUnaryOp, CompareOp, ExprOp, FloatMathOp, IntrinsicOp, MathOp, MemoryWidth, PairBinaryOp,
+    BitwiseUnaryOp, CompareOp, ExprOp, FloatMathOp, FunctionContract, IntrinsicOp, MathOp,
+    MemoryWidth, PairBinaryOp,
 };
 
 #[derive(Debug, PartialEq, Clone)]
@@ -13,6 +14,8 @@ pub struct Program {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Label {
     pub name: String,
+    pub external: bool,
+    pub contract: Option<FunctionContract>,
     pub stack: StackLayout,
     pub instructions: Vec<Instruction>,
 }

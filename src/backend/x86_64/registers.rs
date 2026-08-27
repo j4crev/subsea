@@ -40,6 +40,14 @@ pub(crate) fn is_xmm(name: &str) -> bool {
     )
 }
 
+pub(crate) fn integer_width_bits(name: &str) -> Option<u8> {
+    width(name).map(|width| width.bits())
+}
+
+pub(crate) fn float_width_bits(name: &str) -> Option<&'static [u8]> {
+    is_xmm(name).then_some(&[32, 64][..])
+}
+
 pub(crate) fn is_vector(name: &str) -> bool {
     is_xmm(name)
 }
@@ -62,6 +70,22 @@ pub(crate) fn family(name: &str) -> Option<&'static str> {
         "r13" | "r13d" | "r13w" | "r13b" => "r13",
         "r14" | "r14d" | "r14w" | "r14b" => "r14",
         "r15" | "r15d" | "r15w" | "r15b" => "r15",
+        "xmm0" => "xmm0",
+        "xmm1" => "xmm1",
+        "xmm2" => "xmm2",
+        "xmm3" => "xmm3",
+        "xmm4" => "xmm4",
+        "xmm5" => "xmm5",
+        "xmm6" => "xmm6",
+        "xmm7" => "xmm7",
+        "xmm8" => "xmm8",
+        "xmm9" => "xmm9",
+        "xmm10" => "xmm10",
+        "xmm11" => "xmm11",
+        "xmm12" => "xmm12",
+        "xmm13" => "xmm13",
+        "xmm14" => "xmm14",
+        "xmm15" => "xmm15",
         _ => return None,
     })
 }

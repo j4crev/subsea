@@ -109,6 +109,12 @@ impl Parser {
                 memory.push(declaration);
             } else if matches!(self.peek(), Some(Token::Layout)) {
                 self.parse_layout_declaration()?;
+            } else if matches!(self.peek(), Some(Token::Extern)) {
+                let label = self.parse_extern_top_level_label()?;
+                if !label.instructions.is_empty() {
+                    exports.push(label.name.clone());
+                }
+                labels.push(label);
             } else if matches!(self.peek(), Some(Token::Export)) {
                 match self.tokens.get(self.position + 1) {
                     Some(Token::Mem) => {
@@ -143,6 +149,7 @@ impl Parser {
             }
         }
 
+        coalesce_extern_labels(&mut labels, &mut exports)?;
         validate_data_names(&data)?;
         validate_memory_names(&memory)?;
         validate_label_storage_names(&data, &memory, &labels)?;
@@ -407,6 +414,8 @@ impl Parser {
         if !matches!(self.peek(), Some(Token::LBrace)) {
             return Ok(Label {
                 name,
+                external: false,
+                contract,
                 instructions: Vec::new(),
             });
         }
@@ -426,10 +435,12 @@ impl Parser {
 
         self.expect(Token::RBrace, "Expected '}' after label block")?;
 
-        if let Some(contract) = &contract {
-            validate_function_contract(contract, &instructions, &name)?;
-        }
-        Ok(Label { name, instructions })
+        Ok(Label {
+            name,
+            external: false,
+            contract,
+            instructions,
+        })
     }
 
     fn parse_exported_top_level_label(&mut self) -> Result<Label, String> {
@@ -476,10 +487,65 @@ impl Parser {
 
         self.expect(Token::RBrace, "Expected '}' after exported function block")?;
 
-        if let Some(contract) = &contract {
-            validate_function_contract(contract, &instructions, &name)?;
+        Ok(Label {
+            name,
+            external: false,
+            contract,
+            instructions,
+        })
+    }
+
+    fn parse_extern_top_level_label(&mut self) -> Result<Label, String> {
+        self.expect(Token::Extern, "Expected extern")?;
+
+        let name_position = self.position;
+        let name = match self.advance() {
+            Some(Token::Ident(name)) => name,
+            Some(Token::LocalIdent(name)) => {
+                return Err(format!(
+                    "Local label .{name} cannot be extern at the top level"
+                ));
+            }
+            Some(token) => return Err(format!("Expected extern function name, found {token:?}")),
+            None => {
+                return Err(String::from(
+                    "Expected extern function name, found end of input",
+                ));
+            }
+        };
+
+        self.expect(Token::Colon, "Expected ':' after extern function name")?;
+        let contract = self.parse_optional_function_contract()?;
+        self.record_label_span(&name, name_position);
+
+        if !matches!(self.peek(), Some(Token::LBrace)) {
+            return Ok(Label {
+                name,
+                external: true,
+                contract,
+                instructions: Vec::new(),
+            });
         }
-        Ok(Label { name, instructions })
+
+        self.expect(Token::LBrace, "Expected '{' to start extern function block")?;
+        let mut instructions = Vec::new();
+        while !matches!(self.peek(), Some(Token::RBrace)) {
+            if self.is_at_end() {
+                return Err(format!("Expected '}}' to close extern function '{name}'"));
+            }
+
+            let start = self.position;
+            instructions.push(self.parse_instruction(&name)?);
+            self.record_instruction_span(&name, start);
+        }
+        self.expect(Token::RBrace, "Expected '}' after extern function block")?;
+
+        Ok(Label {
+            name,
+            external: true,
+            contract,
+            instructions,
+        })
     }
 
     fn parse_optional_function_contract(&mut self) -> Result<Option<FunctionContract>, String> {
@@ -2494,73 +2560,6 @@ fn validate_integer_binding_width(value: i128, width: MemoryWidth) -> Result<(),
     }
 }
 
-fn validate_function_contract(
-    contract: &FunctionContract,
-    instructions: &[Instruction],
-    function: &str,
-) -> Result<(), String> {
-    let mut allowed: HashSet<&str> = contract
-        .inputs
-        .iter()
-        .map(|value| value.name.as_str())
-        .collect();
-    allowed.extend(contract.outputs.iter().map(|value| value.name.as_str()));
-    allowed.extend(contract.clobbers.iter().map(String::as_str));
-
-    for instruction in instructions {
-        if matches!(
-            instruction,
-            Instruction::Call { .. }
-                | Instruction::InlineAsm { .. }
-                | Instruction::Syscall
-                | Instruction::Read { .. }
-                | Instruction::Print { .. }
-                | Instruction::Exit { .. }
-                | Instruction::Release { .. }
-        ) {
-            return Err(format!(
-                "Function {function:?} contract cannot verify opaque instruction effects"
-            ));
-        }
-        let mut invalid = None;
-        instruction.visit_operands(|operand| {
-            if invalid.is_none() {
-                match operand {
-                    Operand::Register(name) if !allowed.contains(name.as_str()) => {
-                        invalid = Some(name.clone());
-                    }
-                    _ => {}
-                }
-            }
-        });
-        if let Some(name) = invalid {
-            return Err(format!(
-                "Function {function:?} contract does not declare register {name:?}"
-            ));
-        }
-    }
-
-    for output in &contract.outputs {
-        let written = instructions.iter().any(|instruction| match instruction {
-            Instruction::Assign { dst, .. } | Instruction::AssignIf { dst, .. } => match dst {
-                AssignmentTarget::Operand(Operand::Register(name)) => name == &output.name,
-                AssignmentTarget::RegisterPair(pair) => {
-                    pair.high == output.name || pair.low == output.name
-                }
-                _ => false,
-            },
-            _ => false,
-        });
-        if !written {
-            return Err(format!(
-                "Function {function:?} does not assign declared output register {:?}",
-                output.name
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn validate_alignment(align: usize) -> Result<(), String> {
     if align == 0 || !align.is_power_of_two() {
         Err(format!("Alignment {align} must be a non-zero power of two"))
@@ -2628,6 +2627,56 @@ fn validate_memory_names(memory: &[MemoryDeclaration]) -> Result<(), String> {
             return Err(format!("Memory name {name:?} is already defined"));
         }
     }
+
+    Ok(())
+}
+
+fn coalesce_extern_labels(
+    labels: &mut Vec<Label>,
+    exports: &mut Vec<String>,
+) -> Result<(), String> {
+    let mut coalesced: Vec<Label> = Vec::with_capacity(labels.len());
+
+    for label in labels.drain(..) {
+        let Some(existing) = coalesced
+            .iter_mut()
+            .find(|existing| existing.external && label.external && existing.name == label.name)
+        else {
+            coalesced.push(label);
+            continue;
+        };
+
+        if existing.contract != label.contract {
+            return Err(format!(
+                "Extern function {:?} has mismatched contracts",
+                label.name
+            ));
+        }
+
+        if !existing.instructions.is_empty() && !label.instructions.is_empty() {
+            return Err(format!(
+                "Extern function {:?} has more than one body",
+                label.name
+            ));
+        }
+
+        if existing.instructions.is_empty() {
+            existing.instructions = label.instructions;
+        }
+    }
+
+    *labels = coalesced;
+    let bodyful_externs: HashSet<&str> = labels
+        .iter()
+        .filter(|label| label.external && !label.instructions.is_empty())
+        .map(|label| label.name.as_str())
+        .collect();
+    exports.retain(|name| {
+        labels
+            .iter()
+            .any(|label| label.name == *name && !label.instructions.is_empty())
+            || !bodyful_externs.contains(name.as_str())
+    });
 
     Ok(())
 }
@@ -2729,7 +2778,10 @@ fn validate_label_storage_names(
 }
 
 fn validate_main_label(labels: &[Label]) -> Result<(), String> {
-    if labels.iter().any(|label| label.name == "main") {
+    if labels
+        .iter()
+        .any(|label| label.name == "main" && (!label.external || !label.instructions.is_empty()))
+    {
         Ok(())
     } else {
         Err(String::from("Program must define a top-level main label"))

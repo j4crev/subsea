@@ -80,6 +80,7 @@ pub enum Token {
     Align,
     Data,
     Exit,
+    Extern,
     Export,
     Jmp,
     Keep,

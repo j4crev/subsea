@@ -6,6 +6,8 @@ fn ir_program(instructions: Vec<crate::ir::Instruction>) -> crate::ir::Program {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions,
@@ -20,6 +22,8 @@ fn emits_private_integer_ir_assignment() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -45,6 +49,8 @@ fn emits_private_pair_arithmetic_ir() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::PairAssign {
@@ -68,6 +74,8 @@ fn emits_private_integer_float_cast_ir() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -92,6 +100,8 @@ fn rejects_private_narrow_indirect_call_target() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Call {
@@ -117,6 +127,8 @@ fn emits_private_address_of_ir() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -143,6 +155,8 @@ fn preserves_private_power_scratch_operands() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -173,6 +187,8 @@ fn materializes_private_wide_rhs_that_uses_rax() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::WideAssign {

@@ -20,11 +20,13 @@ pub struct BuildOutput {
 pub enum BuildOutputKind {
     Executable,
     Object,
+    Archive,
     Binary,
 }
 
 pub struct BuildTimings {
     pub assemble: Duration,
+    pub archive: Option<Duration>,
     pub link: Option<Duration>,
     pub objcopy: Option<Duration>,
 }
@@ -127,6 +129,7 @@ fn build_executable_for_target_impl(
         output_kind: BuildOutputKind::Executable,
         timings: BuildTimings {
             assemble,
+            archive: None,
             link: Some(link),
             objcopy: None,
         },
@@ -146,6 +149,61 @@ pub fn build_object_for_target(
         output_kind: BuildOutputKind::Object,
         timings: BuildTimings {
             assemble: assembled.assemble,
+            archive: None,
+            link: None,
+            objcopy: None,
+        },
+    })
+}
+
+pub fn build_archive_for_target(
+    asm: &str,
+    target: Target,
+    output_path: &Path,
+) -> Result<BuildOutput, String> {
+    let toolchain = target.spec();
+    let workspace = BuildWorkspace::create()?;
+    let build_dir = workspace.path().to_path_buf();
+    let asm_path = build_dir.join("main.s");
+    let object_path = build_dir.join("main.o");
+
+    create_output_parent(output_path)?;
+    let mut staged_output = StagedOutput::new(output_path, workspace.id());
+
+    fs::write(&asm_path, asm).map_err(|error| format!("Failed to write assembly: {error}"))?;
+
+    let assemble_started = Instant::now();
+    run_command(
+        Command::new(toolchain.assembler)
+            .arg(&asm_path)
+            .arg("-o")
+            .arg(&object_path),
+        "assembler",
+        toolchain.assembler,
+    )?;
+    let assemble = assemble_started.elapsed();
+
+    let archive_started = Instant::now();
+    run_command(
+        Command::new(toolchain.archiver)
+            .arg("crs")
+            .arg(staged_output.path())
+            .arg(&object_path),
+        "archiver",
+        toolchain.archiver,
+    )?;
+    let archive = archive_started.elapsed();
+
+    staged_output.publish()?;
+    workspace.retain();
+
+    Ok(BuildOutput {
+        build_dir,
+        output_path: output_path.to_path_buf(),
+        output_kind: BuildOutputKind::Archive,
+        timings: BuildTimings {
+            assemble,
+            archive: Some(archive),
             link: None,
             objcopy: None,
         },
@@ -230,6 +288,7 @@ pub fn build_freestanding_executable(
         },
         timings: BuildTimings {
             assemble,
+            archive: None,
             link: Some(link),
             objcopy,
         },

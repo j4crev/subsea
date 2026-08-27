@@ -61,9 +61,18 @@ pub(crate) fn emit_for_target_with_entry_and_origins(
     emit_data(&mut asm, program, entry_symbol, &mut annotations, origins)?;
     asm::text(&mut asm);
     asm::global(&mut asm, entry_symbol);
+    for label in &program.labels {
+        if label.external && !label.instructions.is_empty() {
+            asm::global(&mut asm, &labels.emit_label(&label.name));
+        }
+    }
     asm.push('\n');
 
     for label in &program.labels {
+        if label.external && label.instructions.is_empty() {
+            continue;
+        }
+
         let slots = stack_slots(&label.stack, FRAME_PREFIX);
         let slot_kinds = stack_slot_kinds(&label.stack);
         let frame_size = stack_frame_size(&label.stack) + FRAME_PREFIX;

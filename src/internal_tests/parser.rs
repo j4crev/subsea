@@ -1,9 +1,9 @@
 use crate::ast::{
     AssignmentTarget, AssignmentValue, BindingValue, CompareOp, Condition, ConditionExpr,
-    ControlTarget, DataDeclaration, DataItem, ExprOp, Expression, FloatMathOp, Instruction,
-    IntrinsicOp, MathOp, MemoryDeclaration, MemoryValue, MemoryWidth, Operand, PairBinaryOp,
-    PrintFormat, PrintPart, ReadSource, RegisterPair, StringInitializer, StringProperty,
-    WidthConversion,
+    ContractRegister, ControlTarget, DataDeclaration, DataItem, ExprOp, Expression, FloatMathOp,
+    FunctionContract, Instruction, IntrinsicOp, MathOp, MemoryDeclaration, MemoryValue,
+    MemoryWidth, Operand, PairBinaryOp, PrintFormat, PrintPart, ReadSource, RegisterPair,
+    StringInitializer, StringProperty, WidthConversion,
 };
 use crate::diagnostic::SourceId;
 use crate::grammar::Token;
@@ -30,6 +30,95 @@ fn records_instruction_origins_without_changing_ast() {
     let span = origins.instruction_span("main", 0).unwrap();
     assert_eq!(span.source, SourceId(7));
     assert_eq!(&source[span.start..span.end], "nop");
+}
+
+#[test]
+fn parses_and_retains_function_contract() {
+    let source = "main: (rdi:u64, rsi:ptr) -> rax:u64 [rcx] {\n  rax = rdi + rsi\n  ret\n}\n";
+    let tokens = lex_with_spans(source, SourceId(0)).unwrap();
+    let program = Parser::new_spanned(tokens).parse_program().unwrap();
+
+    assert_eq!(
+        program.labels[0].contract,
+        Some(FunctionContract {
+            inputs: vec![
+                ContractRegister {
+                    name: s("rdi"),
+                    width: MemoryWidth::U64,
+                },
+                ContractRegister {
+                    name: s("rsi"),
+                    width: MemoryWidth::Ptr,
+                },
+            ],
+            outputs: vec![ContractRegister {
+                name: s("rax"),
+                width: MemoryWidth::U64,
+            }],
+            clobbers: vec![s("rcx")],
+        })
+    );
+}
+
+#[test]
+fn parses_extern_declarations_and_bodyful_externs() {
+    let source = "extern puts: (rdi:ptr) -> rax:i32 [rcx]\nmain: {\n  call puts\n  linux.exit 0\n}\nextern helper: () -> rax:u64 {\n  rax = 7\n  ret\n}\n";
+    let tokens = lex_with_spans(source, SourceId(0)).unwrap();
+    let program = Parser::new_spanned(tokens).parse_program().unwrap();
+
+    assert_eq!(program.labels.len(), 3);
+    assert_eq!(program.labels[0].name, "puts");
+    assert!(program.labels[0].external);
+    assert!(program.labels[0].instructions.is_empty());
+    assert_eq!(
+        program.labels[0].contract.as_ref().unwrap().inputs[0].name,
+        "rdi"
+    );
+    assert_eq!(program.labels[2].name, "helper");
+    assert!(program.labels[2].external);
+    assert_eq!(program.labels[2].instructions.len(), 2);
+    assert_eq!(program.exports, ["helper"]);
+}
+
+#[test]
+fn coalesces_matching_extern_declarations() {
+    let source = "extern helper: () -> rax:u64\nextern helper: () -> rax:u64\nextern body: () -> rax:u64\nmain: { linux.exit 0 }\nextern body: () -> rax:u64 { rax = 1 ret }\n";
+    let tokens = lex_with_spans(source, SourceId(0)).unwrap();
+    let program = Parser::new_spanned(tokens).parse_program().unwrap();
+
+    assert_eq!(
+        program
+            .labels
+            .iter()
+            .filter(|label| label.name == "helper")
+            .count(),
+        1
+    );
+    let body = program
+        .labels
+        .iter()
+        .find(|label| label.name == "body")
+        .unwrap();
+    assert!(body.external);
+    assert_eq!(body.instructions.len(), 2);
+}
+
+#[test]
+fn rejects_mismatched_extern_contracts_and_duplicate_bodies() {
+    let mismatch =
+        "extern helper: () -> rax:u64\nextern helper: () -> rdx:u64\nmain: { linux.exit 0 }\n";
+    let tokens = lex_with_spans(mismatch, SourceId(0)).unwrap();
+    assert_eq!(
+        Parser::new_spanned(tokens).parse_program().unwrap_err(),
+        "Extern function \"helper\" has mismatched contracts"
+    );
+
+    let duplicate_body = "extern helper: () -> rax:u64 { rax = 1 ret }\nextern helper: () -> rax:u64 { rax = 2 ret }\nmain: { linux.exit 0 }\n";
+    let tokens = lex_with_spans(duplicate_body, SourceId(0)).unwrap();
+    assert_eq!(
+        Parser::new_spanned(tokens).parse_program().unwrap_err(),
+        "Extern function \"helper\" has more than one body"
+    );
 }
 
 fn cmp(condition: Condition) -> ConditionExpr {
@@ -2012,6 +2101,8 @@ fn parses_top_level_bare_label() {
     assert_eq!(
         program.labels[1],
         crate::ast::Label {
+            external: false,
+            contract: None,
             name: s("skip"),
             instructions: Vec::new(),
         }

@@ -1,7 +1,8 @@
 use crate::ast::{
-    Address, AddressTerm, AssignmentTarget, AssignmentValue, CompareOp, ControlTarget, Instruction,
-    Label, MemoryWidth, Operand, RegisterPair,
+    Address, AddressTerm, AssignmentTarget, AssignmentValue, CompareOp, ControlTarget,
+    FunctionContract, Instruction, Label, MemoryWidth, Operand, RegisterPair,
 };
+use crate::backend::{Architecture, Target};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Clone)]
@@ -449,6 +450,335 @@ pub(crate) fn validate_label(
 ) -> Result<(), String> {
     validate_stack_register_use(label, stack, frame_pointer)?;
     validate_label_control_flow(label, is_entry, top_level_labels, exit_syscall)
+}
+
+pub(crate) fn validate_function_contract_body(
+    function: &str,
+    contract: &FunctionContract,
+    instructions: &[Instruction],
+    contracts: &HashMap<&str, &FunctionContract>,
+    target: Target,
+    stack: &StackFrame,
+) -> Result<(), String> {
+    let mut allowed: HashSet<String> = contract
+        .inputs
+        .iter()
+        .filter_map(|value| target.register_family(&value.name))
+        .collect();
+    allowed.extend(
+        contract
+            .outputs
+            .iter()
+            .filter_map(|value| target.register_family(&value.name)),
+    );
+    allowed.extend(
+        contract
+            .clobbers
+            .iter()
+            .filter_map(|value| target.register_family(value)),
+    );
+    let callee_saved: HashSet<String> = target
+        .callee_saved_register_families()
+        .into_iter()
+        .collect();
+
+    for (index, instruction) in instructions.iter().enumerate() {
+        if matches!(
+            instruction,
+            Instruction::InlineAsm { .. }
+                | Instruction::Syscall
+                | Instruction::Read { .. }
+                | Instruction::Print { .. }
+                | Instruction::Exit { .. }
+                | Instruction::Release { .. }
+        ) {
+            return Err(format!(
+                "Function {function:?} contract cannot verify opaque instruction effects"
+            ));
+        }
+        let mut invalid = None;
+        instruction.visit_registers(|name| {
+            if invalid.is_none() {
+                if let Some(family) = target.register_family(name) {
+                    if !allowed.contains(&family) {
+                        invalid = Some(name.to_owned());
+                    }
+                }
+            }
+        });
+        if let Some(name) = invalid {
+            return Err(format!(
+                "Function {function:?} contract does not declare register {name:?}"
+            ));
+        }
+
+        match instruction {
+            Instruction::Call {
+                target: ControlTarget::Label(callee),
+            } => {
+                let callee_contract = contracts.get(callee.as_str()).ok_or_else(|| {
+                    format!(
+                        "Function {function:?} contract cannot verify opaque instruction effects"
+                    )
+                })?;
+                for register in callee_contract
+                    .inputs
+                    .iter()
+                    .map(|value| value.name.as_str())
+                    .chain(
+                        callee_contract
+                            .outputs
+                            .iter()
+                            .map(|value| value.name.as_str()),
+                    )
+                    .chain(callee_contract.clobbers.iter().map(String::as_str))
+                {
+                    let Some(family) = target.register_family(register) else {
+                        continue;
+                    };
+                    if !allowed.contains(&family) {
+                        return Err(format!(
+                            "Function {function:?} contract does not cover call to {callee:?} register {register:?}"
+                        ));
+                    }
+                }
+                validate_contract_call_alignment(function, index, target, stack, instructions)?;
+            }
+            Instruction::Call { .. } => {
+                return Err(format!(
+                    "Function {function:?} contract cannot verify opaque instruction effects"
+                ));
+            }
+            _ => {}
+        }
+
+        for register in instruction_written_registers(instruction) {
+            let Some(family) = target.register_family(register) else {
+                continue;
+            };
+            if callee_saved.contains(&family) {
+                return Err(format!(
+                    "Function {function:?} contract cannot write callee-saved register {register:?}"
+                ));
+            }
+        }
+    }
+
+    validate_contract_outputs_on_returning_paths(
+        function,
+        contract,
+        instructions,
+        contracts,
+        target,
+    )?;
+    Ok(())
+}
+
+fn validate_contract_outputs_on_returning_paths(
+    function: &str,
+    contract: &FunctionContract,
+    instructions: &[Instruction],
+    contracts: &HashMap<&str, &FunctionContract>,
+    target: Target,
+) -> Result<(), String> {
+    let label_positions: HashMap<&str, usize> = instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, instruction)| match instruction {
+            Instruction::Label { name } => Some((name.as_str(), index)),
+            _ => None,
+        })
+        .collect();
+    let expected: HashSet<String> = contract
+        .outputs
+        .iter()
+        .filter_map(|output| target.register_family(&output.name))
+        .collect();
+    let mut pending = VecDeque::from([(0usize, HashSet::<String>::new())]);
+    let mut visited = HashSet::new();
+
+    while let Some((index, outputs)) = pending.pop_front() {
+        let mut key_outputs: Vec<_> = outputs.iter().cloned().collect();
+        key_outputs.sort();
+        if !visited.insert((index, key_outputs)) {
+            continue;
+        }
+
+        let Some(instruction) = instructions.get(index) else {
+            continue;
+        };
+
+        match instruction {
+            Instruction::Ret => {
+                for output in &contract.outputs {
+                    let Some(family) = target.register_family(&output.name) else {
+                        continue;
+                    };
+                    if !outputs.contains(&family) {
+                        return Err(format!(
+                            "Function {function:?} can ret without assigning declared output register {:?}",
+                            output.name
+                        ));
+                    }
+                }
+            }
+            Instruction::Exit { .. } => {}
+            Instruction::Jmp {
+                target: control,
+                condition,
+            } => {
+                if let ControlTarget::Label(label) = control {
+                    if let Some(target_index) = label_positions.get(label.as_str()) {
+                        pending.push_back((*target_index, outputs.clone()));
+                    }
+                }
+                if condition.is_some() {
+                    pending.push_back((index + 1, outputs));
+                }
+            }
+            Instruction::Assign { dst, .. } => {
+                let mut next_outputs = outputs.clone();
+                add_output_writes(dst, &expected, target, &mut next_outputs);
+                pending.push_back((index + 1, next_outputs));
+            }
+            Instruction::Call {
+                target: ControlTarget::Label(callee),
+            } => {
+                let mut next_outputs = outputs.clone();
+                if let Some(callee_contract) = contracts.get(callee.as_str()) {
+                    for output in &callee_contract.outputs {
+                        if let Some(family) = target.register_family(&output.name) {
+                            if expected.contains(&family) {
+                                next_outputs.insert(family);
+                            }
+                        }
+                    }
+                }
+                pending.push_back((index + 1, next_outputs));
+            }
+            _ => pending.push_back((index + 1, outputs)),
+        }
+    }
+
+    Ok(())
+}
+
+fn add_output_writes(
+    dst: &AssignmentTarget,
+    expected: &HashSet<String>,
+    target: Target,
+    outputs: &mut HashSet<String>,
+) {
+    match dst {
+        AssignmentTarget::Operand(Operand::Register(register)) => {
+            if let Some(family) = target.register_family(register) {
+                if expected.contains(&family) {
+                    outputs.insert(family);
+                }
+            }
+        }
+        AssignmentTarget::RegisterPair(pair) => {
+            for register in [&pair.high, &pair.low] {
+                if let Some(family) = target.register_family(register) {
+                    if expected.contains(&family) {
+                        outputs.insert(family);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn instruction_written_registers(instruction: &Instruction) -> Vec<&str> {
+    match instruction {
+        Instruction::Assign { dst, .. } | Instruction::AssignIf { dst, .. } => match dst {
+            AssignmentTarget::Operand(Operand::Register(register)) => vec![register.as_str()],
+            AssignmentTarget::RegisterPair(pair) => vec![pair.high.as_str(), pair.low.as_str()],
+            _ => Vec::new(),
+        },
+        Instruction::Pop {
+            dst: Operand::Register(register),
+        } => vec![register.as_str()],
+        _ => Vec::new(),
+    }
+}
+
+fn validate_contract_call_alignment(
+    function: &str,
+    call_index: usize,
+    target: Target,
+    stack: &StackFrame,
+    instructions: &[Instruction],
+) -> Result<(), String> {
+    let spec = target.spec();
+    if spec.architecture != Architecture::X86_64 {
+        return Ok(());
+    }
+
+    let initial_mod = if stack.size > 0 { 0 } else { 8 };
+    for depth in reachable_depths_at_instruction(instructions, call_index)? {
+        let stack_mod = (initial_mod + depth * 8).rem_euclid(spec.stack_alignment as isize);
+        if stack_mod != 0 {
+            return Err(format!(
+                "Function {function:?} reaches call at instruction {call_index} with stack misaligned for target {}",
+                target.name()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn reachable_depths_at_instruction(
+    instructions: &[Instruction],
+    target_index: usize,
+) -> Result<Vec<isize>, String> {
+    let label_positions: HashMap<&str, usize> = instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, instruction)| match instruction {
+            Instruction::Label { name } => Some((name.as_str(), index)),
+            _ => None,
+        })
+        .collect();
+    let mut pending = VecDeque::from([(0usize, 0isize)]);
+    let mut visited = HashSet::new();
+    let mut depths = Vec::new();
+
+    while let Some((index, depth)) = pending.pop_front() {
+        if depth < 0 {
+            continue;
+        }
+        if !visited.insert((index, depth)) {
+            continue;
+        }
+        if index == target_index {
+            depths.push(depth);
+            continue;
+        }
+        let Some(instruction) = instructions.get(index) else {
+            continue;
+        };
+        match instruction {
+            Instruction::Ret | Instruction::Exit { .. } => {}
+            Instruction::Jmp { target, condition } => {
+                if let ControlTarget::Label(label) = target {
+                    if let Some(target_index) = label_positions.get(label.as_str()) {
+                        pending.push_back((*target_index, depth));
+                    }
+                }
+                if condition.is_some() {
+                    pending.push_back((index + 1, depth));
+                }
+            }
+            Instruction::Pop { .. } => pending.push_back((index + 1, depth - 1)),
+            Instruction::Push { .. } => pending.push_back((index + 1, depth + 1)),
+            _ => pending.push_back((index + 1, depth)),
+        }
+    }
+
+    Ok(depths)
 }
 
 fn validate_label_control_flow(

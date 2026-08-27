@@ -184,6 +184,7 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
                 "align" => Some(Token::Align),
                 "data" => Some(Token::Data),
                 "exit" => Some(Token::Exit),
+                "extern" => Some(Token::Extern),
                 "export" => Some(Token::Export),
                 "f32" => {
                     prefixed_float_operator(chars, MemoryWidthTokens::F32).or(Some(Token::Ident(s)))

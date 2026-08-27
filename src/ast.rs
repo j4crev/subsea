@@ -75,6 +75,8 @@ pub enum MemoryValue {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Label {
     pub name: String,
+    pub external: bool,
+    pub contract: Option<FunctionContract>,
     pub instructions: Vec<Instruction>,
 }
 
@@ -159,6 +161,27 @@ pub enum Instruction {
 }
 
 impl Instruction {
+    pub fn visit_registers(&self, mut visit: impl FnMut(&str)) {
+        self.visit_operands(|operand| operand.visit_registers(&mut visit));
+
+        match self {
+            Instruction::Assign { dst, value } | Instruction::AssignIf { dst, value, .. } => {
+                if let AssignmentTarget::RegisterPair(pair) = dst {
+                    visit(&pair.high);
+                    visit(&pair.low);
+                }
+
+                if let AssignmentValue::PairBinary { lhs, rhs, .. } = value {
+                    visit(&lhs.high);
+                    visit(&lhs.low);
+                    visit(&rhs.high);
+                    visit(&rhs.low);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn visit_operands(&self, mut visit: impl FnMut(&Operand)) {
         match self {
             Instruction::Assign { dst, value } | Instruction::AssignIf { dst, value, .. } => {

@@ -47,6 +47,8 @@ fn aarch64_freestanding_codegen_rejects_linux_runtime_operations() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Exit { code: 0 }],
@@ -69,6 +71,8 @@ fn aarch64_freestanding_codegen_supports_custom_entry_symbols() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Nop],
@@ -114,6 +118,8 @@ fn aarch64_remaps_all_source_entry_symbol_references() {
             },
         ],
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -176,6 +182,8 @@ fn aarch64_emits_core_semantic_ir() {
         }],
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -210,6 +218,8 @@ fn aarch64_emits_bitwise_and_shift_operations() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -257,6 +267,8 @@ fn aarch64_emits_division_modulo_and_power_expressions() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -310,6 +322,8 @@ fn aarch64_emits_wide_multiply_and_divide() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -347,6 +361,8 @@ fn aarch64_emits_linux_syscall_instruction() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -368,6 +384,8 @@ fn aarch64_emits_string_bytes_assignment() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -407,6 +425,8 @@ fn aarch64_uses_declared_integer_memory_width_for_loads_and_stores() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -444,6 +464,8 @@ fn aarch64_emits_integer_sqrt_and_inferred_printing() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -486,6 +508,8 @@ fn aarch64_uses_narrow_integer_intrinsic_registers() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -525,6 +549,8 @@ fn aarch64_stores_float_operations_and_intrinsics_to_memory() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -564,6 +590,8 @@ fn aarch64_formats_scalar_stack_bindings_by_declared_width() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![crate::ir::StackSlot::Scalar {
@@ -593,6 +621,8 @@ fn aarch64_formats_compile_time_print_bindings() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -642,6 +672,8 @@ fn aarch64_emits_floating_point_operations() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -682,6 +714,8 @@ fn aarch64_emits_loads_and_stores_that_assemble() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -752,6 +786,8 @@ fn aarch64_lowers_scalar_stack_slots() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![crate::ir::StackSlot::Scalar {
@@ -785,6 +821,8 @@ fn aarch64_mixed_stack_layout_uses_variable_slot_sizes_without_overlap() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![
@@ -833,6 +871,8 @@ fn aarch64_emits_linux_write_runtime_operation() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -858,6 +898,8 @@ fn aarch64_emits_linux_memory_runtime_operations() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -895,6 +937,8 @@ fn aarch64_resolves_stack_operands_in_linux_memory_operations() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![
@@ -944,6 +988,8 @@ fn aarch64_emits_stack_string_runtime_printing() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![crate::ir::StackSlot::String {
@@ -977,6 +1023,8 @@ fn aarch64_infers_stack_string_properties_for_runtime_printing() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![crate::ir::StackSlot::String {
@@ -1033,6 +1081,8 @@ fn aarch64_qemu_runtime_output_when_available() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1146,6 +1196,8 @@ fn signed_integer_print_program() -> crate::ir::Program {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1192,6 +1244,8 @@ fn aarch64_emits_address_of_indexed_memory() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1275,6 +1329,8 @@ fn aarch64_rejects_symbol_address_scratch_conflicts() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1308,6 +1364,8 @@ fn aarch64_rejects_narrow_index_registers() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1338,6 +1396,8 @@ fn aarch64_rejects_invalid_register_and_memory_moves() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1361,6 +1421,8 @@ fn aarch64_rejects_invalid_register_and_memory_moves() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1396,6 +1458,8 @@ fn aarch64_push_pop_assembly_is_valid() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1440,6 +1504,8 @@ fn aarch64_supports_forward_string_constant_properties() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1476,6 +1542,8 @@ fn aarch64_converts_forward_integer_constants() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1514,6 +1582,8 @@ fn aarch64_rejects_float_binary_scratch_aliases() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1550,6 +1620,8 @@ fn aarch64_emits_float_memory_loads() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1623,6 +1695,8 @@ fn aarch64_rejects_float_memory_copy_width_mismatch() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1669,6 +1743,8 @@ fn aarch64_preserves_static_data_metadata_and_entry_references() {
         }],
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Nop],
@@ -1708,6 +1784,8 @@ fn aarch64_supports_memory_pop_and_float_comparisons() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1749,6 +1827,8 @@ fn aarch64_emits_and_validates_indirect_control_flow() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -1800,6 +1880,8 @@ fn aarch64_rejects_integer_scratch_register_conflicts() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1837,6 +1919,8 @@ fn aarch64_rejects_negative_power_exponents() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1865,6 +1949,8 @@ fn aarch64_preserves_left_value_across_nested_right_expression() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::Assign {
@@ -1900,6 +1986,8 @@ fn aarch64_emits_pair_arithmetic_and_rejects_narrow_pairs() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::PairAssign {
@@ -1936,6 +2024,8 @@ fn aarch64_emits_pair_arithmetic_and_rejects_narrow_pairs() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::PairAssign {
@@ -1975,6 +2065,8 @@ fn aarch64_emits_narrow_integer_width_conversions() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -2016,6 +2108,8 @@ fn aarch64_emits_signed_and_unsigned_float_casts() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![
@@ -2051,6 +2145,8 @@ fn aarch64_uses_ordered_float_comparison_branches() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout {
                 slots: vec![crate::ir::StackSlot::Scalar {
@@ -2082,6 +2178,8 @@ fn aarch64_rejects_mixed_float_register_widths() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
             name: "main".to_owned(),
             stack: crate::ir::StackLayout { slots: Vec::new() },
             instructions: vec![crate::ir::Instruction::AssignIf {

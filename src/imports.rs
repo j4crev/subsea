@@ -14,9 +14,12 @@ pub struct LoadedProgram {
     pub origins: ProgramOrigins,
 }
 
-pub fn load_program_with_origins(path: &Path) -> Result<LoadedProgram, String> {
+pub fn load_program_with_origins_options(
+    path: &Path,
+    require_main: bool,
+) -> Result<LoadedProgram, String> {
     let mut resolver = ImportResolver::new();
-    resolver.load_root(path)
+    resolver.load_root(path, require_main)
 }
 
 struct ImportResolver {
@@ -41,11 +44,11 @@ impl ImportResolver {
         }
     }
 
-    fn load_root(&mut self, path: &Path) -> Result<LoadedProgram, String> {
+    fn load_root(&mut self, path: &Path, require_main: bool) -> Result<LoadedProgram, String> {
         let path = canonical_path(path)?;
         self.begin_loading(&path)?;
         let result = (|| {
-            let (mut program, mut origins) = parse_file(&path, true)?;
+            let (mut program, mut origins) = parse_file(&path, require_main)?;
             self.resolve_imports_into_root(&mut program, &mut origins, &path)?;
             Ok(LoadedProgram { program, origins })
         })();

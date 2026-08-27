@@ -1,9 +1,10 @@
 use crate::ast::{
     Address, AddressOperator, AddressTerm, AssignmentTarget, AssignmentValue, BindingValue,
-    CompareOp, Condition, ConditionExpr, ControlTarget, DataDeclaration, DataItem, ExprOp,
-    Expression, FloatMathOp, Instruction, IntrinsicOp, Label, MathOp, MemoryDeclaration,
-    MemoryValue, MemoryWidth, Operand, PairBinaryOp, PrintFormat, PrintPart, Program, ReadSource,
-    RegisterPair, StringInitializer, StringProperty, WidthConversion,
+    CompareOp, Condition, ConditionExpr, ContractRegister, ControlTarget, DataDeclaration,
+    DataItem, ExprOp, Expression, FloatMathOp, FunctionContract, Instruction, IntrinsicOp, Label,
+    MathOp, MemoryDeclaration, MemoryValue, MemoryWidth, Operand, PairBinaryOp, PrintFormat,
+    PrintPart, Program, ReadSource, RegisterPair, StringInitializer, StringProperty,
+    WidthConversion,
 };
 use crate::codegen::{
     Target, emit_target_asm_with_origins, emit_x86_64_asm, emit_x86_64_asm_with_entry_symbol,
@@ -68,9 +69,55 @@ fn main_program(mut instructions: Vec<Instruction>) -> Program {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions,
         }],
+    }
+}
+
+fn helper_program(instructions: Vec<Instruction>, contract: FunctionContract) -> Program {
+    Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(contract),
+                name: s("helper"),
+                instructions,
+            },
+        ],
+    }
+}
+
+fn u64_contract(inputs: &[&str], outputs: &[&str], clobbers: &[&str]) -> FunctionContract {
+    FunctionContract {
+        inputs: inputs
+            .iter()
+            .map(|name| ContractRegister {
+                name: s(name),
+                width: MemoryWidth::U64,
+            })
+            .collect(),
+        outputs: outputs
+            .iter()
+            .map(|name| ContractRegister {
+                name: s(name),
+                width: MemoryWidth::U64,
+            })
+            .collect(),
+        clobbers: clobbers.iter().map(|name| s(name)).collect(),
     }
 }
 
@@ -111,6 +158,8 @@ fn emits_aarch64_source_level_codegen() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -146,6 +195,8 @@ fn assembles_aarch64_source_level_addressing_when_available() {
             count: 16,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -219,6 +270,8 @@ fn emit_aarch64_source(
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions,
         }],
@@ -229,6 +282,557 @@ fn emit_aarch64_source(
         "_start",
         &ProgramOrigins::default(),
     )
+}
+
+#[test]
+fn validates_contract_register_target_and_width() {
+    let mut program = main_program(Vec::new());
+    program.labels[0].contract = Some(FunctionContract {
+        inputs: vec![ContractRegister {
+            name: s("x0"),
+            width: MemoryWidth::U64,
+        }],
+        outputs: vec![ContractRegister {
+            name: s("rax"),
+            width: MemoryWidth::U64,
+        }],
+        clobbers: Vec::new(),
+    });
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Register \"x0\" is not available on target x86"
+    );
+
+    program.labels[0].contract = Some(FunctionContract {
+        inputs: vec![ContractRegister {
+            name: s("rax"),
+            width: MemoryWidth::U32,
+        }],
+        outputs: Vec::new(),
+        clobbers: Vec::new(),
+    });
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"main\" input register \"rax\" cannot use width u32 on target x86"
+    );
+}
+
+#[test]
+fn validates_contract_register_alias_overlaps() {
+    let mut program = main_program(Vec::new());
+    program.labels[0].contract = Some(FunctionContract {
+        inputs: vec![
+            ContractRegister {
+                name: s("rax"),
+                width: MemoryWidth::U64,
+            },
+            ContractRegister {
+                name: s("eax"),
+                width: MemoryWidth::U32,
+            },
+        ],
+        outputs: Vec::new(),
+        clobbers: Vec::new(),
+    });
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Register family \"rax\" is duplicated in function inputs"
+    );
+
+    program.labels[0].contract = Some(FunctionContract {
+        inputs: Vec::new(),
+        outputs: vec![ContractRegister {
+            name: s("rax"),
+            width: MemoryWidth::U64,
+        }],
+        clobbers: vec![s("eax")],
+    });
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Output register family \"rax\" cannot also be a clobber"
+    );
+}
+
+#[test]
+fn validates_contract_pair_register_usage() {
+    let mut program = main_program(vec![Instruction::Assign {
+        dst: AssignmentTarget::RegisterPair(rpair("rdx", "rax")),
+        value: AssignmentValue::PairBinary {
+            lhs: rpair("rdx", "rax"),
+            op: PairBinaryOp::Add,
+            rhs: rpair("rcx", "rbx"),
+        },
+    }]);
+    program.labels[0].contract = Some(FunctionContract {
+        inputs: vec![
+            ContractRegister {
+                name: s("rax"),
+                width: MemoryWidth::U64,
+            },
+            ContractRegister {
+                name: s("rbx"),
+                width: MemoryWidth::U64,
+            },
+        ],
+        outputs: vec![ContractRegister {
+            name: s("rax"),
+            width: MemoryWidth::U64,
+        }],
+        clobbers: Vec::new(),
+    });
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "Function \"main\" contract does not declare register \"rdx\""
+    );
+}
+
+#[test]
+fn validates_contract_outputs_on_every_returning_path() {
+    let program = helper_program(
+        vec![
+            Instruction::Jmp {
+                target: ControlTarget::Label(s(".L.helper.done")),
+                condition: Some(cmp(Condition {
+                    lhs: reg("rdi"),
+                    op: CompareOp::Equal,
+                    rhs: Operand::Immediate(0),
+                })),
+            },
+            Instruction::Assign {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::Operand(Operand::Immediate(1)),
+            },
+            Instruction::Label {
+                name: s(".L.helper.done"),
+            },
+            Instruction::Ret,
+        ],
+        u64_contract(&["rdi"], &["rax"], &[]),
+    );
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" can ret without assigning declared output register \"rax\""
+    );
+}
+
+#[test]
+fn conditional_assignment_does_not_satisfy_contract_output() {
+    let program = helper_program(
+        vec![
+            Instruction::AssignIf {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::Operand(Operand::Immediate(1)),
+                condition: cmp(Condition {
+                    lhs: reg("rdi"),
+                    op: CompareOp::Equal,
+                    rhs: Operand::Immediate(0),
+                }),
+            },
+            Instruction::Ret,
+        ],
+        u64_contract(&["rdi"], &["rax"], &[]),
+    );
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" can ret without assigning declared output register \"rax\""
+    );
+}
+
+#[test]
+fn accepts_contract_output_assigned_on_all_returning_paths() {
+    let program = helper_program(
+        vec![
+            Instruction::Jmp {
+                target: ControlTarget::Label(s(".L.helper.else")),
+                condition: Some(cmp(Condition {
+                    lhs: reg("rdi"),
+                    op: CompareOp::Equal,
+                    rhs: Operand::Immediate(0),
+                })),
+            },
+            Instruction::Assign {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::Operand(Operand::Immediate(1)),
+            },
+            Instruction::Jmp {
+                target: ControlTarget::Label(s(".L.helper.done")),
+                condition: None,
+            },
+            Instruction::Label {
+                name: s(".L.helper.else"),
+            },
+            Instruction::Assign {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::Operand(Operand::Immediate(2)),
+            },
+            Instruction::Label {
+                name: s(".L.helper.done"),
+            },
+            Instruction::Ret,
+        ],
+        u64_contract(&["rdi"], &["rax"], &[]),
+    );
+
+    emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn contracted_calls_use_callee_contract_effects() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&["rdi"], &["rax"], &[])),
+                name: s("caller"),
+                instructions: vec![
+                    Instruction::Stack {
+                        name: s("align"),
+                        width: MemoryWidth::U64,
+                        value: Operand::Immediate(0),
+                    },
+                    Instruction::Call {
+                        target: ControlTarget::Label(s("callee")),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&["rdi"], &["rax"], &[])),
+                name: s("callee"),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rax")),
+                        value: AssignmentValue::Operand(reg("rdi")),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+        ],
+    };
+
+    emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn contracted_call_requires_contract_and_covered_effects() {
+    let mut program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&[], &["rax"], &[])),
+                name: s("caller"),
+                instructions: vec![Instruction::Call {
+                    target: ControlTarget::Label(s("callee")),
+                }],
+            },
+            Label {
+                external: false,
+                contract: None,
+                name: s("callee"),
+                instructions: vec![Instruction::Ret],
+            },
+        ],
+    };
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"caller\" contract cannot verify opaque instruction effects"
+    );
+
+    program.labels[2].contract = Some(u64_contract(&[], &["rax"], &["rcx"]));
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"caller\" contract does not cover call to \"callee\" register \"rcx\""
+    );
+}
+
+#[test]
+fn contracted_x86_calls_require_stack_alignment() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&[], &["rax"], &[])),
+                name: s("caller"),
+                instructions: vec![Instruction::Call {
+                    target: ControlTarget::Label(s("callee")),
+                }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&[], &["rax"], &[])),
+                name: s("callee"),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rax")),
+                        value: AssignmentValue::Operand(Operand::Immediate(1)),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+        ],
+    };
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"caller\" reaches call at instruction 0 with stack misaligned for target x86"
+    );
+}
+
+#[test]
+fn contracted_functions_reject_callee_saved_outputs_clobbers_and_writes() {
+    let mut program = helper_program(
+        vec![
+            Instruction::Assign {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::Operand(Operand::Immediate(1)),
+            },
+            Instruction::Ret,
+        ],
+        u64_contract(&[], &["rbx"], &[]),
+    );
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" output register \"rbx\" cannot be callee-saved on target x86"
+    );
+
+    program.labels[1].contract = Some(u64_contract(&[], &["rax"], &["rbx"]));
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" clobber register \"rbx\" cannot be callee-saved on target x86"
+    );
+
+    program.labels[1].contract = Some(u64_contract(&[], &["rsp"], &[]));
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" output register \"rsp\" cannot be the stack pointer"
+    );
+
+    program.labels[1].contract = Some(u64_contract(&["rbx"], &["rax"], &[]));
+    program.labels[1].instructions = vec![
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("rbx")),
+            value: AssignmentValue::Operand(Operand::Immediate(1)),
+        },
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("rax")),
+            value: AssignmentValue::Operand(Operand::Immediate(1)),
+        },
+        Instruction::Ret,
+    ];
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Function \"helper\" contract cannot write callee-saved register \"rbx\""
+    );
+}
+
+#[test]
+fn extern_declarations_stay_unresolved_and_bodyful_externs_are_global() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: vec![s("helper")],
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: true,
+                name: s("puts"),
+                contract: Some(u64_contract(&["rdi"], &["rax"], &["rcx"])),
+                instructions: Vec::new(),
+            },
+            Label {
+                external: false,
+                name: s("main"),
+                contract: None,
+                instructions: vec![
+                    Instruction::Call {
+                        target: ControlTarget::Label(s("puts")),
+                    },
+                    Instruction::Exit { code: 0 },
+                ],
+            },
+            Label {
+                external: true,
+                name: s("helper"),
+                contract: Some(u64_contract(&[], &["rax"], &[])),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(Operand::Register(s("rax"))),
+                        value: AssignmentValue::Operand(Operand::Immediate(7)),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+        ],
+    };
+
+    let asm = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap();
+
+    assert!(asm.contains(".global helper\n"));
+    assert!(asm.contains("  call puts\n"));
+    assert!(!asm.contains("puts:\n"));
+    assert!(asm.contains("helper:\n"));
 }
 
 #[test]
@@ -533,6 +1137,8 @@ fn infers_pointer_memory_print_format() {
             value: 42,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Print {
@@ -702,6 +1308,8 @@ fn emits_stack_string_slice_print() {
             count: 8,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::StackString {
@@ -828,6 +1436,8 @@ fn emits_read_from_stdin() {
             count: 1024,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Read {
@@ -918,6 +1528,8 @@ fn emits_string_bytes_assignment_to_declared_memory_index() {
             count: 16,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -1032,6 +1644,8 @@ fn rejects_string_bytes_assignment_with_explicit_width() {
 fn emits_stack_cleanup_before_ret() {
     let mut program = main_program(Vec::new());
     program.labels.push(Label {
+        external: false,
+        contract: None,
         name: s("helper"),
         instructions: vec![
             Instruction::Stack {
@@ -1080,6 +1694,8 @@ fn rejects_cross_function_jump_without_stack_frame() {
         memory: Vec::new(),
         labels: vec![
             Label {
+                external: false,
+                contract: None,
                 name: s("main"),
                 instructions: vec![Instruction::Jmp {
                     target: ControlTarget::Label(s("other")),
@@ -1087,6 +1703,8 @@ fn rejects_cross_function_jump_without_stack_frame() {
                 }],
             },
             Label {
+                external: false,
+                contract: None,
                 name: s("other"),
                 instructions: vec![Instruction::Ret],
             },
@@ -1447,6 +2065,8 @@ fn emits_implicit_register_truncation() {
             count: 1,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -1496,6 +2116,8 @@ fn rejects_width_conversion_to_memory() {
             count: 1,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Assign {
                 dst: AssignmentTarget::Operand(deref_ident("buf", Some(MemoryWidth::U64))),
@@ -1528,6 +2150,8 @@ fn emits_indexed_memory_load_and_store() {
             count: 4,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -1586,6 +2210,8 @@ fn emits_address_of_indexed_memory() {
             count: 16,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -1768,6 +2394,8 @@ fn rejects_address_of_into_non_64_bit_register() {
             count: 8,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Assign {
                 dst: AssignmentTarget::Operand(reg("eax")),
@@ -2110,6 +2738,8 @@ fn zero_extends_narrow_power_memory_exponent() {
             value: 3,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -2334,6 +2964,8 @@ fn emits_call_and_ret() {
         memory: Vec::new(),
         labels: vec![
             Label {
+                external: false,
+                contract: None,
                 name: s("main"),
                 instructions: vec![
                     Instruction::Call {
@@ -2343,6 +2975,8 @@ fn emits_call_and_ret() {
                 ],
             },
             Label {
+                external: false,
+                contract: None,
                 name: s("helper"),
                 instructions: vec![Instruction::Ret],
             },
@@ -2526,6 +3160,8 @@ fn rejects_ret_in_process_entry() {
 fn allows_ret_in_helper_function() {
     let mut program = main_program(Vec::new());
     program.labels.push(Label {
+        external: false,
+        contract: None,
         name: s("helper"),
         instructions: vec![Instruction::Ret],
     });
@@ -2599,10 +3235,14 @@ fn rewrites_entry_label_references_to_start_symbol() {
         memory: Vec::new(),
         labels: vec![
             Label {
+                external: false,
+                contract: None,
                 name: s("main"),
                 instructions: vec![Instruction::Exit { code: 0 }],
             },
             Label {
+                external: false,
+                contract: None,
                 name: s("again"),
                 instructions: vec![
                     Instruction::Call {
@@ -2628,6 +3268,8 @@ fn emits_custom_entry_symbol() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Label {
@@ -2681,6 +3323,8 @@ fn emits_custom_data_blocks() {
         }],
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Exit { code: 0 }],
         }],
@@ -2752,6 +3396,8 @@ fn rejects_function_fallthrough() {
         memory: Vec::new(),
         labels: vec![
             Label {
+                external: false,
+                contract: None,
                 name: s("main"),
                 instructions: vec![Instruction::Assign {
                     dst: AssignmentTarget::Operand(reg("rax")),
@@ -2759,6 +3405,8 @@ fn rejects_function_fallthrough() {
                 }],
             },
             Label {
+                external: false,
+                contract: None,
                 name: s("next"),
                 instructions: vec![Instruction::Assign {
                     dst: AssignmentTarget::Operand(reg("rbx")),
@@ -2920,6 +3568,8 @@ fn emits_memory_scalars_and_buffers() {
             },
         ],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Exit { code: 0 }],
         }],
@@ -2972,10 +3622,14 @@ fn emits_initialized_memory_arrays_strings_repeats_and_addresses() {
         ],
         labels: vec![
             Label {
+                external: false,
+                contract: None,
                 name: s("main"),
                 instructions: vec![Instruction::Exit { code: 0 }],
             },
             Label {
+                external: false,
+                contract: None,
                 name: s("handler"),
                 instructions: vec![Instruction::Ret],
             },
@@ -3011,6 +3665,8 @@ fn emits_float_memory_scalars() {
             },
         ],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Exit { code: 0 }],
         }],
@@ -3043,6 +3699,8 @@ fn emits_xmm_float_loads_and_stores() {
             },
         ],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3088,6 +3746,8 @@ fn infers_memory_width_from_declared_base() {
             count: 8,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3137,6 +3797,8 @@ fn rejects_inferred_memory_width_mismatch() {
             count: 8,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Assign {
                 dst: AssignmentTarget::Operand(reg("rax")),
@@ -3187,6 +3849,8 @@ fn rejects_negative_immediate_for_inferred_unsigned_memory() {
             count: 8,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![Instruction::Assign {
                 dst: AssignmentTarget::Operand(deref_ident("buf", None)),
@@ -3291,6 +3955,8 @@ fn emits_unsigned_narrow_integer_to_float_casts() {
             value: 4_000_000_000,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3325,6 +3991,8 @@ fn emits_unsigned_u64_integer_to_float_casts() {
             value: 9_000_000_000,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3359,6 +4027,8 @@ fn emits_float_memory_to_integer_casts() {
             value: s("1.5"),
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3402,6 +4072,8 @@ fn emits_unsigned_narrow_float_to_integer_casts() {
             value: s("4294967295.0"),
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3436,6 +4108,8 @@ fn emits_unsigned_u64_float_to_integer_casts() {
             value: s("9223372036854775808.0"),
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3637,6 +4311,8 @@ fn emits_integer_min_max_to_memory() {
             value: 0,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3685,6 +4361,8 @@ fn emits_float_intrinsics_to_memory_with_xmm15() {
             },
         ],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3796,6 +4474,8 @@ fn emits_integer_sqrt_to_memory() {
             value: 0,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -3827,6 +4507,8 @@ fn emits_integer_sqrt_to_stack_memory() {
         data: Vec::new(),
         memory: Vec::new(),
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Stack {
@@ -3896,6 +4578,8 @@ fn preserves_memory_sqrt_source_before_storing_result() {
             value: 81,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -4021,6 +4705,8 @@ fn emits_xmm_float_memory_arithmetic() {
             },
         ],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -4132,6 +4818,8 @@ fn infers_plain_float_arithmetic_width_from_memory() {
             value: s("1.5"),
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
@@ -4268,6 +4956,8 @@ fn infers_plain_float_comparison_width_from_memory() {
             value: s("1.5"),
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Jmp {
@@ -4388,6 +5078,8 @@ fn generated_edge_case_assembly_assembles() {
             count: 16,
         }],
         labels: vec![Label {
+            external: false,
+            contract: None,
             name: s("main"),
             instructions: vec![
                 Instruction::Assign {
