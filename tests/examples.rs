@@ -106,6 +106,13 @@ const EXAMPLES: &[Example] = &[
         },
     },
     Example {
+        path: "strings.ss",
+        kind: ExampleKind::Native {
+            stdout: "literal const/view\nstack str over rodata\nglobal mem view\nGlobal mem view\nstack buffer view\nStack buffer view\nHeap view\n",
+            status: 0,
+        },
+    },
+    Example {
         path: "lib/qemu_debug.ss",
         kind: ExampleKind::ImportedLibrary,
     },
