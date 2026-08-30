@@ -3,7 +3,7 @@ layout Point align 8 {
   y:i64
 }
 
-buf point:u8(Point)
+mem point:u8(Point)
 
 add: (rdi:u64, rsi:u64) -> rax:u64 [rcx, r8] {
   rax = rdi + rsi

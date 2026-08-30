@@ -4,25 +4,25 @@ Subsea gives you explicit static memory, pointer arithmetic, address-of, string 
 
 ## Static Memory
 
-Top-level `let mut` and `buf` declarations allocate writable storage for the lifetime of the program:
+Top-level `mem` declarations allocate writable storage for the lifetime of the program:
 
 ```ss
-let mut count:u64 = 0
-buf bytes:u8(16)
-buf values:u16 = [10, 20, 30]
+mem count:u64 = 0
+mem bytes:u8(16)
+mem values:u16 = [10, 20, 30]
 
 main: {
-  count = 42
-  rax = count
+  [count] = 42
+  rax = [count]
   linux.print "count = {u64}\n", rax
   linux.exit 0
 }
 ```
 
-Scalar `let` bindings load and store through the bare name. Bracketed memory forms load from or store through declared contiguous storage:
+Bracketed memory forms load from or store through declared memory:
 
 ```ss
-buf values:u64(4)
+mem values:u64(4)
 
 main: {
   values[0] = 10
@@ -41,10 +41,10 @@ Offsets are byte offsets. `values[8]` is the second `u64`, not element index `8`
 Use `&` to compute an address without reading memory:
 
 ```ss
-buf buffer:u8(128)
+mem buf:u8(128)
 
 main: {
-  rsi = &buffer
+  rsi = &buf
   rdx = 128
   linux.print "buffer address = {ptr}\n", rsi
   linux.exit 0
@@ -62,15 +62,15 @@ rsi = &buf[10]
 When a register contains an address, use brackets to load or store through it:
 
 ```ss
-buf buffer:u8(16)
+mem buf:u8(16)
 
 main: {
-  rax = &buffer
+  rax = &buf
   [rax]:u8 = 72
   [rax + 1]:u8 = 105
   [rax + 2]:u8 = 10
 
-  let text:str = slice(&buffer, 3)
+  stack text:str = slice(&buf, 3)
   linux.print text
   linux.exit 0
 }
@@ -88,13 +88,13 @@ rbx = [rax]:u64
 String literals assigned to writable memory copy bytes. No implicit NUL terminator is added:
 
 ```ss
-buf text:u8(16)
+mem text:u8(16)
 
 main: {
   [text] = "Hello"
   text[0] = 74
 
-  let message:str = slice(&text, 5)
+  stack message:str = slice(&text, 5)
   linux.print message
   linux.print "\n"
   linux.exit 0
@@ -108,7 +108,7 @@ main: {
 Use scaled register indexes for array-like access:
 
 ```ss
-buf values:u64 = [3, 5, 8, 13]
+mem values:u64 = [3, 5, 8, 13]
 
 main: {
   r8 = 2
@@ -131,7 +131,7 @@ layout Header {
   location:ptr
 }
 
-buf header:u8(Header)
+mem header:u8(Header)
 
 main: {
   [header + Header.tag]:u8 = 1

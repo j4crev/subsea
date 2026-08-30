@@ -1,4 +1,4 @@
-buf values:u64 = [5, 10, 20, 40]
+mem values:u64 = [5, 10, 20, 40]
 
 main: {
   rax = 0

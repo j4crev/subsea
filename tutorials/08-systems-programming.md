@@ -26,7 +26,7 @@ main: {
   jmp .error if rax i< 0
 
   [rax] = "Hi\n"
-  let message:str = slice(rax, 3)
+  stack message:str = slice(rax, 3)
   linux.print message
 
   rbx = rax
@@ -98,7 +98,7 @@ Raw assembly keeps hardware boundaries explicit. Prefer normal Subsea syntax whe
 Pointer-sized memory can store function addresses:
 
 ```ss
-buf handlers:ptr = [addr state_zero, addr state_one]
+mem handlers:ptr = [addr state_zero, addr state_one]
 
 main: {
   rax = 1

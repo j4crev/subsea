@@ -126,7 +126,7 @@ const pi:f64 = 3.14159
 linux.print pi  // valid
 ```
 
-Floating-point literals are valid in typed `const` and `let` initializers. They can also be used as runtime operands when a floating-point width is supplied by context, such as `xmm0 = xmm0 f64+ 1.5`; assignments like `rax = 1.5` are rejected.
+Floating-point literals are valid in typed `const` and top-level `mem` scalar initializers. They can also be used as runtime operands when a floating-point width is supplied by context, such as `xmm0 = xmm0 f64+ 1.5`; assignments like `rax = 1.5` are rejected.
 
 ## Bitwise Operations
 
@@ -180,9 +180,10 @@ jmp .done if rcx >= 10 // invalid: use i>= or u>=
 Valid floating-point comparisons:
 
 ```ss
-let right:f64 = 2.25
+mem left:f64 = 1.5
+mem right:f64 = 2.25
 
-jmp .less if xmm0 < right      // valid: width inferred from f64 binding
+jmp .less if xmm0 < [right]    // valid: width inferred from f64 memory
 jmp .less if xmm0 f64< xmm1    // valid: explicit f64 comparison
 jmp .same if xmm0 f32== 0.0    // valid: explicit f32 comparison
 ```
@@ -304,7 +305,7 @@ linux.print rax
 linux.print "\n"
 ```
 
-Formatted printing supports `{}` placeholders with bindings or frame-backed variables:
+Formatted printing supports `{}` placeholders with bindings or stack variables:
 
 ```ss
 const name = "Subsea"
@@ -313,18 +314,18 @@ linux.print "Hello, {}\n", name
 
 - Each `{}` consumes one following identifier argument.
 - The number of placeholders must match the number of arguments.
-- `{}` infers formatting for compile-time bindings, frame-backed variables, and memory operands with known widths. Raw registers do not carry signedness, so use an explicit placeholder for registers.
+- `{}` infers formatting for compile-time bindings, stack variables, and memory operands with known widths. Raw registers do not carry signedness, so use an explicit placeholder for registers.
 - Runtime integer operands use typed placeholders: `{i8}`, `{i16}`, `{i32}`, `{i64}`, `{u8}`, `{u16}`, `{u32}`, `{u64}`, `{x}`, `{b}`, and `{ptr}`.
 - Signed placeholders sign-extend their operand before printing; unsigned placeholders zero-extend their operand before printing. The placeholder width must match the operand width, except integer immediates.
 - `{x}` and `{ptr}` print lowercase hexadecimal with a `0x` prefix. `{b}` prints binary with a `0b` prefix.
 
-Runtime integer formatting accepts integer immediates, integer `const` values, integer registers, frame-backed variables, and memory operands with matching widths:
+Runtime integer formatting accepts integer immediates, integer `const` values, integer registers, stack variables, and memory operands with matching widths:
 
 ```ss
 rax = -42
 rbx = 42
-let signed:i64 = -7
-let unsigned:u64 = 7
+stack signed:i64 = -7
+stack unsigned:u64 = 7
 
 linux.print "inferred signed = {}\n", signed
 linux.print "inferred unsigned = {}\n", unsigned
@@ -378,11 +379,11 @@ Floating-point runtime formatting is not supported yet.
 - Negative return values in `rax` are syscall errors.
 
 ```ss
-buf buffer:u8(1024)
+mem buf:u8(1024)
 
 main: {
-  linux.read(stdin, &buffer, 1024)
-  let input:str = slice(&buffer, rax)
+  linux.read(stdin, &buf, 1024)
+  stack input:str = slice(&buf, rax)
   linux.print input
   linux.exit 0
 }
@@ -401,7 +402,7 @@ main: {
 
   [rax] = "Hi\n"
 
-  let message:str = slice(rax, 3)
+  stack message:str = slice(rax, 3)
   linux.print message
 
   linux.release(rax, 4096)
@@ -465,13 +466,13 @@ add: {
 
 The stack must also remain balanced across function calls. A callee may move `rsp` while using the stack, but before `ret`, it must undo its own stack changes so `rsp` points at the return address. After `ret`, the caller should see the stack in the same state as before it made the call. Since `rbp` is callee-preserved, any function that uses it as a frame pointer must restore the caller's original `rbp` before returning.
 
-Calls may also target a 64-bit register or memory operand containing a function address:
+Calls may also target a 64-bit register or memory operand containing a function address (more on `mem` in [Memory And Pointers](#memory-and-pointers)):
 
 ```ss
-let callback:ptr = addr handler
+mem callback:ptr = addr handler
 
 main: {
-  rax = callback
+  rax = [callback]
   call rax
   linux.exit 0
 }
@@ -581,7 +582,7 @@ Imports are intentionally narrow: only explicitly listed exported symbols can be
 
 ```ss
 // lib/tables.ss
-export buf lookup:u8 = [10, 20, 30]
+export mem lookup:u8 = [10, 20, 30]
 
 export data metadata section ".metadata" {
   u64 1
@@ -668,10 +669,10 @@ other: {
 
 Symbolic `jmp .<label>` cannot jump from one function's local labels to another function's local labels.
 
-Jumps may also target a 64-bit register or memory operand containing an address. So, it's possible to jump to another function. This is useful for dispatch tables and low-level runtimes:
+Jumps may also target a 64-bit register or memory operand containing an address (more on `mem` in the next section). So, it's possible to jump to another function. This is useful for dispatch tables and low-level runtimes:
 
 ```ss
-buf handlers:ptr = [addr state_zero, addr state_one]
+mem handlers:ptr = [addr state_zero, addr state_one]
 
 main: {
   rax = 1
@@ -697,41 +698,39 @@ An indirect `jmp` transfers control to an unknown destination, so the manual pus
 
 ## Memory And Pointers
 
-Top-level `let mut` and `buf` declarations allocate static writable memory for the lifetime of the program, similar to Assembly `.data` or `.bss` storage, not heap allocation. Function-level `let` and `buf` declarations allocate storage in the current function's stack frame. Bracketed memory operands load from or store through memory, while `&` computes an address without reading memory.
+Top-level `mem` declarations allocate static writable memory for the lifetime of the program, similar to Assembly `.data` or `.bss` storage, not heap allocation. Bracketed memory operands load from or store through memory, while `&` computes an address without reading memory.
 
 Use `align` to control the starting address independently of the element width:
 
 ```ss
-buf packet_buffer:u8(2048) align 64
-buf page:u8(4096) align 4096
+mem packet_buffer:u8(2048) align 64
+mem page:u8(4096) align 4096
 ```
 
 Alignment must be a non-zero power of two and may use a compile-time layout constant. It changes the declaration's starting address, not the number of bytes or the spacing between array elements.
 
-Scalar `let` bindings load and store through the bare name, and the binding supplies the access width:
+Memory operands rooted at declared `mem` storage infer the declaration width:
 
 ```ss
-let mut single:f32 = 1.5
-let mut double:f64 = 2.25
+mem single:f32 = 1.5
+mem double:f64 = 2.25
 
 main: {
-  xmm0 = single
-  xmm1 = double
-  single = xmm0
-  double = xmm1
+  xmm0 = [single]
+  xmm1 = [double]
+  [single] = xmm0
+  [double] = xmm1
 
   linux.exit 0
 }
 ```
 
-For contiguous `buf` storage, bracketed and indexed memory operands infer the declaration width. The inferred width is the access width; address arithmetic remains byte-based. `buf nums:u64(8)` makes `nums[8]` a `u64` access to the second element.
+The inferred width is the access width; address arithmetic remains byte-based. `mem nums:u64(8)` makes `nums[8]` a `u64` access to the second element.
 
-Use `&` to pass the address of declared storage:
+Use `&` to pass the address of `mem` storage:
 
 ```ss
-let mut count:u64 = 0
-buf buf:u8(128)
-rdi = &count
+mem buf:u8(128)
 rsi = &buf
 ```
 
@@ -745,31 +744,31 @@ rax = &rax
 `&[...]` is valid and computes a raw address expression without loading memory. See [Memory Arithmetic](#memory-arithmetic).
 
 ```ss
-let mut count:u16 = 3
-let mut ratio:f64 = 1.5
-buf buffer:u8(128)
-buf greeting:u8 = "hello\n"   // stored as bytes
-buf values:u16 = [1, 2, 3]    // array initialization
-buf fill:u8 = repeat(4, 0xff)
-let mut callback:ptr = addr main  // stores `main`'s address
+mem count:u16 = 3
+mem ratio:f64 = 1.5
+mem buf:u8(128)
+mem greeting:u8 = "hello\n"   // stored as bytes
+mem values:u16 = [1, 2, 3]    // array initialization
+mem fill:u8 = repeat(4, 0xff)
+mem callback:ptr = addr main  // store's `main`'s address
 
 main: {
   linux.exit 0
 }
 ```
 
-- `let mut count:u16 = 3` allocates one writable `u16` memory cell initialized to `3`.
-- `buf buffer:u8(128)` allocates 128 zero-initialized writable `u8` cells.
-- `let mut ratio:f64 = 1.5` allocates one writable `f64` memory cell initialized to `1.5`.
-- `buf greeting:u8 = "hello\n"` allocates writable bytes initialized from the string literal. String buffer initializers require `u8` width and do not add an implicit NUL terminator.
-- `buf values:u16 = [1, 2, 3]` allocates writable contiguous storage containing three u16 elements. Each initializer is range-checked against u16.
-- `buf fill:u8 = repeat(4, 0xff)` emits four initialized `u8` values. The `repeat` form uses `repeat(<count>, <value>)`.
-- `let mut callback:ptr = addr main` allocates one pointer-sized address cell.
+- `mem count:u16 = 3` allocates one writable `u16` memory cell initialized to `3`
+- `mem buf:u8(128)` allocates 128 zero-initialized writable `u8` cells.
+- `mem ratio:f64 = 1.5` allocates one writable `f64` memory cell initialized to `1.5`
+- `mem greeting:u8 = "hello\n"` allocates writable bytes initialized from the string literal. String memory initializers require `u8` width and do not add an implicit NUL terminator.
+- `mem values:u16 = [1, 2, 3]` allocates initialized writable arrays. Each value is range-checked against the declared width.
+- `mem fill:u8 = repeat(4, 0xff)` emits four initialized `u8` values. The `repeat` form uses `repeat(<count>, <value>)`.
+- `mem callback:ptr = addr main` allocates one pointer-sized address constant. On x86-64, `ptr` is 8 bytes and emits `.quad` data.
 
 Pointer-sized arrays are useful for static dispatch tables and address lists:
 
 ```ss
-buf handlers:ptr = [addr init, addr update, addr shutdown]
+mem handlers:ptr = [addr init, addr update, addr shutdown]
 ```
 
 `ptr` memory initializers currently require `addr <symbol>` values; integer pointer literals are intentionally not accepted yet.
@@ -779,16 +778,16 @@ buf handlers:ptr = [addr init, addr update, addr shutdown]
 Use `slice(<ptr>, <len>)` to create a string view over bytes that already exist in memory. It does not copy or allocate.
 
 ```ss
-buf buffer:u8(1024)
+mem buf:u8(1024)
 
 main: {
   rax = 0
   rdi = 0
-  rsi = &buffer
+  rsi = &buf
   rdx = 1024
   linux.syscall
 
-  let input:str = slice(&buffer, rax)
+  stack input:str = slice(&buf, rax)
   linux.print input
   linux.exit 0
 }
@@ -796,11 +795,11 @@ main: {
 
 ## Memory Arithmetic
 
-Declared memory can be indexed with byte offsets. The access width is inferred from the declaration unless you add an explicit width:
+Declared memory can be indexed with byte offsets. The access width is inferred from the `mem` declaration unless you add an explicit width:
 
 ```ss
-buf values:u64(4)
-buf bytes:u8(128)
+mem values:u64(4)
+mem bytes:u8(128)
 
 values[0] = 10
 values[8] = 20
@@ -813,12 +812,12 @@ al = bytes[rax]   // u8 load
 String literals can be assigned to memory operands to copy their bytes into writable memory. String byte assignment does not add an implicit NUL terminator, and empty string assignments are rejected:
 
 ```ss
-buf buffer:u8(16)
+mem buf:u8(16)
 
 main: {
   const hi = "Hi\n"
-  [buffer] = hi
-  buffer[3] = "Bye\n"
+  [buf] = hi
+  buf[3] = "Bye\n"
 
   linux.exit 0
 }
@@ -838,7 +837,7 @@ Use `&name[offset]` to compute the address of indexed memory without loading or 
 
 ```ss
 rsi = &bytes[rax]
-let text:str = slice(&bytes[10], 20)
+stack text:str = slice(&bytes[10], 20)
 ```
 
 The difference is whether the expression reads memory:
@@ -895,29 +894,29 @@ layout Point align 8 {
   y:i64
 }
 
-buf point:u8(Point.size) align Point.align
+mem point:u8(Point.size) align Point.align
 
 [point + Point.x]:i64 = 10
 [point + Point.y]:i64 = 20
 ```
 
-For a byte buffer whose size and alignment are entirely supplied by a layout, the shorthand `buf point:u8(Point)` is equivalent to the declaration above. An explicit larger alignment may still be supplied; a smaller one is rejected.
+For a byte buffer whose size and alignment are entirely supplied by a layout, the shorthand `mem point:u8(Point)` is equivalent to the declaration above. An explicit larger alignment may still be supplied; a smaller one is rejected.
 
 Fields use natural alignment and padding. The synthesized constants
 `Point.x`, `Point.y`, `Point.size`, and `Point.align` are folded into ordinary integer offsets during parsing. Layout declarations currently use scalar widths, are module-local, and must appear before use. `layout` alignment may increase natural alignment but cannot reduce a field's required alignment.
 
 Layout fields retain declaration order. Each field is aligned naturally, so field order can affect offsets, padding, and total layout size, though the layout alignment remains the maximum alignment required by any field. Ordering fields from largest to smallest alignment generally minimizes padding.
 
-> Why the `u8` in `buf name:u8(Layout)`? It describes the backing allocation unit and default unqualified access width; and should be the default for use with layouts. Using a wider backing width multiplies the allocation size by that width.
+> Why the `u8` in `mem name:u8(Layout)`? It describes the backing allocation unit and default unqualified access width; and should be the default for use with layouts. Using a wider backing width multiplies the allocation size by that width.
 
-## Frame Variables
+## Stack Variables
 
-Use function-level `let` and `buf` declarations for storage in the current function's stack frame:
+Use `stack` to declare function-local storage in the current function's stack frame:
 
 ```ss
 main: {
   const limit = 5
-  let mut count:u64 = 0
+  stack count:u64 = 0
 
 .loop:
   jmp .done if count u>= limit
@@ -933,43 +932,43 @@ main: {
 }
 ```
 
-Scalar `let` variables require an explicit width and initializer. Initializers must be integer immediates or integer `const` bindings. A scalar variable loads when used as an operand and stores when assigned if declared with `mut`:
+Scalar stack variables require an explicit width and initializer. Initializers must be integer immediates or integer `const` bindings. A scalar stack variable loads when used as an operand and stores when assigned:
 
 ```ss
-let mut count:u64 = 8
+stack count:u64 = 8
 count = 5    // store to stack slot
 rax = count  // load from stack slot
 ```
 
-Frame-backed variables live from function entry to function exit, not from the declaration line. A function-level declaration inside a loop does not allocate once per iteration.
+Stack variables live from function entry to function exit, not from the declaration line. A `stack` declaration inside a loop does not allocate once per iteration.
 
-If a function declares frame-backed variables, Subsea reserves `rbp` for the stack frame in that function. Do not read or write `rbp`, `ebp`, `bp`, or `bpl` manually in a function that uses `let` or `buf` declarations.
+If a function declares stack variables, Subsea reserves `rbp` for the stack frame in that function. Do not read or write `rbp`, `ebp`, `bp`, or `bpl` manually in a function that uses `stack`.
 
-The `str` type is a descriptor stored as an address and a byte length in the current function's stack frame. Its backing bytes are not necessarily on the stack. Whether the bytes can be modified depends on their backing storage.
+The stack `str` type is a descriptor stored as an address and a byte length on the stack. The descriptor is stored in the current function's stack frame, but its backing bytes are not necessarily on the stack. Stack string descriptors are currently initialized only at declaration; whether the bytes can be modified depends on their backing storage.
 
 A literal initializer points at compiler-emitted read-only bytes:
 
 ```ss
-let message:str = "Hello\n"
+stack message:str = "Hello\n"
 linux.print message
 ```
 
-Access `.ptr` and `.len` to load a string descriptor's address and byte length as 64-bit operands:
+Access `.ptr` and `.len` to load a stack string's address and byte length as 64-bit operands:
 
 ```ss
-let message:str = "Hello\n"
+stack message:str = "Hello\n"
 rsi = message.ptr
 rdx = message.len
 ```
 
-A string descriptor can also be a view over writable `buf` storage. The descriptor remains in the stack frame, while changing the backing bytes changes what the string prints:
+A stack string can also be a view over writable `mem` storage. The descriptor remains in the stack frame, while changing the backing bytes changes what the string prints:
 
 ```ss
-buf text:u8(16)
+mem text:u8(16)
 
 main: {
   [text] = "Hello"
-  let message:str = slice(&text, 5)
+  stack message:str = slice(&text, 5)
 
   linux.print message  // Hello
   linux.print "\n"
@@ -982,14 +981,14 @@ main: {
 }
 ```
 
-Use function-level `buf` when the writable backing storage should be local to the current function. The buffer has a fixed capacity, is zero-initialized, and can be used as the backing storage for a `str` descriptor:
+Use a stack byte buffer when the writable backing storage should be local to the current function - unlike global `mem`. The buffer has a fixed capacity, is zero-initialized, and can be used as the backing storage for a stack `str` descriptor:
 
 ```ss
 main: {
-  buf buffer:u8(16)
+  stack buffer:u8(16)
   [buffer] = "Hello"
 
-  let message:str = slice(&buffer, 5)
+  stack message:str = slice(&buffer, 5)
   linux.print message
   linux.print "\n"
 
@@ -1045,19 +1044,19 @@ helper: {
 Scalar floating-point arithmetic uses explicit width-prefixed operators:
 
 ```ss
-let mut left:f64 = 1.5
-let mut right:f64 = 2.25
-let mut result:f64 = 0.0
+mem left:f64 = 1.5
+mem right:f64 = 2.25
+mem result:f64 = 0.0
 
 main: {
-  xmm0 = left
-  xmm1 = right
+  xmm0 = [left]
+  xmm1 = [right]
   xmm2 = xmm0
   xmm0 = xmm0 f64+ xmm1
-  xmm0 = xmm0 f64* right
+  xmm0 = xmm0 f64* [right]
   xmm0 = xmm0 f64+ 1.5
   xmm3 = rax::f64
-  result = xmm0
+  [result] = xmm0
 
   linux.exit 0
 }
@@ -1065,7 +1064,7 @@ main: {
 
 - Supported scalar floating-point operators are `f32+`, `f32-`, `f32*`, `f32/`, `f64+`, `f64-`, `f64*`, and `f64/`
 - Floating-point arithmetic destinations must be XMM registers.
-- Operands must be XMM registers, floating-point memory operands, `f32`/`f64` const bindings, frame-backed float variables, or float literals matching the operator width. Memory widths may be explicit or inferred from a declared storage base.
+- Operands must be XMM registers, floating-point memory operands, `f32`/`f64` const bindings, stack float variables, or float literals matching the operator width. Memory widths may be explicit or inferred from a declared `mem` base.
 - XMM register-to-register moves are supported with normal assignment syntax, such as `xmm2 = xmm0`.
 
 Use `::f32` or `::f64` to cast 32-bit or 64-bit integer register/memory operands into XMM registers:
@@ -1078,9 +1077,9 @@ xmm1 = rax::f64
 Use `::i8`, `::i16`, `::i32`, `::i64`, or the corresponding unsigned widths to cast floating-point operands into integer registers. Float-to-int casts truncate toward zero. Register sources must carry an explicit floating-point width (`s`/`d` on AArch64); XMM sources default to `f64` on x86-64.
 
 ```ss
-let mut ratio:f64 = 1.5
-rax = ratio::i64
-ecx = ratio::i32
+mem ratio:f64 = 1.5
+rax = [ratio]::i64
+ecx = [ratio]::i32
 ```
 
 Direct floating-register-to-integer casts are supported on both backends:
@@ -1097,7 +1096,7 @@ error.
 Floating-point literals and const operands lower to compiler-emitted readonly storage because x86-64 scalar floating-point instructions do not encode decimal float immediates directly. Plain `+`, `-`, and `*` can be used for floating-point arithmetic when an operand supplies an unambiguous `f32` or `f64` width. Use width-prefixed operators when both operands are ambiguous, such as XMM register-to-register or XMM register-to-float-literal arithmetic:
 
 ```ss
-let mut value:f64 = 2.25
+mem value:f64 = 2.25
 
 main: {
   const ratio:f64 = 1.5
@@ -1110,11 +1109,11 @@ main: {
 }
 ```
 
-Floating-point frame variables use explicit `f32` or `f64` widths and can be loaded/stored with XMM registers:
+Floating-point stack variables use explicit `f32` or `f64` widths and can be loaded/stored with XMM registers:
 
 ```ss
 main: {
-  let mut ratio:f64 = 1.5
+  stack ratio:f64 = 1.5
 
   xmm0 = ratio
   xmm0 = xmm0 f64+ 2.0
@@ -1127,12 +1126,12 @@ main: {
 Floating-point comparisons use ordered semantics. If either operand is NaN, the jump is not taken. Plain comparison operators work when a float width can be inferred from an operand:
 
 ```ss
-let mut left:f64 = 1.5
+mem left:f64 = 1.5
 
 main: {
-  xmm0 = left
+  xmm0 = [left]
 
-  jmp .less if xmm0 < left
+  jmp .less if xmm0 < [left]
   linux.exit 0
 
 .less:
@@ -1343,7 +1342,7 @@ message.len // stack string length
 &count      // address-of identifier or memory storage
 values[rax] // indexed memory rooted at declared storage
 &values[rax] // address of indexed memory
-[values]    // memory at declared contiguous storage
+[count]     // memory at address count
 [rax]       // memory at address in rax
 [rax]:u64   // memory at address in rax, with explicit width
 [rax + rbx * 8]:u64 // raw memory with scaled register offset
@@ -1403,17 +1402,17 @@ eax = [addr]  // 32-bit load
 [addr] = eax  // 32-bit store
 ```
 
-Memory operands rooted at declared storage infer the declared width instead:
+Memory operands rooted at declared `mem` storage infer the declared width instead:
 
 ```ss
-buf buffer:u8(8)
-let mut count:u64 = 0
+mem buf:u8(8)
+mem count:u64 = 0
 
-[buffer] = 72       // u8 store
-[buffer + 1] = 105  // u8 store; offset is still byte-based
-al = [buffer]       // valid u8 load
-rax = [buffer]      // invalid: u8 source with u64 destination
-count = 3           // u64 scalar store
+[buf] = 72       // u8 store
+[buf + 1] = 105  // u8 store; offset is still byte-based
+al = [buf]       // valid u8 load
+rax = [buf]      // invalid: u8 source with u64 destination
+[count] = 3      // u64 store
 ```
 
 Subsea does not track value types inside registers. A register used as an address does not provide a memory access width:

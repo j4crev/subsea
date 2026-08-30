@@ -1,14 +1,14 @@
 # Lesson 5: Stack And Input
 
-Use function-level `let` and `buf` declarations for frame-backed storage and fixed-size local buffers. Use `linux.read` to read bytes from stdin into writable memory.
+Use `stack` for function-local storage and fixed-size local buffers. Use `linux.read` to read bytes from stdin into writable memory.
 
 ## Scalar Stack Variables
 
-Function-level `let` and `buf` declarations live in the current function's stack frame:
+Stack variables live in the current function's stack frame:
 
 ```ss
 main: {
-  let mut count:u64 = 0
+  stack count:u64 = 0
 
 .loop:
   jmp .done if count u>= 5
@@ -21,17 +21,17 @@ main: {
 }
 ```
 
-Scalar `let` declarations require an explicit width and initializer. Using a frame-backed binding as an operand loads from its slot. Assigning to it requires `let mut` and stores into its slot.
+Scalar stack variables require an explicit width and initializer. Using a stack variable as an operand loads from its slot. Assigning to it stores into its slot.
 
-If a function uses frame-backed declarations, Subsea reserves `rbp` for the stack frame in that function. Do not manually read or write `rbp`, `ebp`, `bp`, or `bpl` there.
+If a function uses `stack`, Subsea reserves `rbp` for the stack frame in that function. Do not manually read or write `rbp`, `ebp`, `bp`, or `bpl` there.
 
-## String Descriptors
+## Stack Strings
 
-A `str` binding is a descriptor containing pointer and length. The bytes may live in read-only compiler-emitted storage, top-level buffers, or a local buffer.
+A stack `str` is a descriptor containing pointer and length. The bytes may live in read-only compiler-emitted storage, top-level memory, or a stack buffer.
 
 ```ss
 main: {
-  let message:str = "Hello from a stack string\n"
+  stack message:str = "Hello from a stack string\n"
   linux.print message
 
   rsi = message.ptr
@@ -42,16 +42,16 @@ main: {
 }
 ```
 
-## Local Byte Buffers
+## Stack Byte Buffers
 
-Use `buf` for local writable bytes:
+Use a stack byte buffer for local writable bytes:
 
 ```ss
 main: {
-  buf buffer:u8(16)
+  stack buffer:u8(16)
   [buffer] = "Hello"
 
-  let message:str = slice(&buffer, 5)
+  stack message:str = slice(&buffer, 5)
   linux.print message
   linux.print "\n"
 
@@ -63,7 +63,7 @@ main: {
 }
 ```
 
-Local buffers are fixed-size and do not perform runtime bounds checks. Keep your indexed accesses within the declared capacity.
+Stack buffers are fixed-size and do not perform runtime bounds checks. Keep your indexed accesses within the declared capacity.
 
 ## Reading Stdin
 
@@ -71,13 +71,13 @@ Local buffers are fixed-size and do not perform runtime bounds checks. Keep your
 
 ```ss
 main: {
-  buf buffer:u8(1024)
+  stack buffer:u8(1024)
 
   linux.print "Type something: "
   linux.read(stdin, &buffer, 1024)
   jmp .error if rax i< 0
 
-  let input:str = slice(&buffer, rax)
+  stack input:str = slice(&buffer, rax)
   linux.print "You typed: "
   linux.print input
   linux.exit 0
