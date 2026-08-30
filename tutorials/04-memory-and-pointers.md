@@ -4,12 +4,12 @@ Subsea gives you explicit static memory, pointer arithmetic, address-of, string 
 
 ## Static Memory
 
-Top-level `mem` declarations allocate writable storage for the lifetime of the program:
+Top-level `buf` declarations allocate writable storage for the lifetime of the program:
 
 ```ss
-mem count:u64 = 0
-mem bytes:u8(16)
-mem values:u16 = [10, 20, 30]
+buf count:u64 = 0
+buf bytes:u8(16)
+buf values:u16 = [10, 20, 30]
 
 main: {
   [count] = 42
@@ -22,7 +22,7 @@ main: {
 Bracketed memory forms load from or store through declared memory:
 
 ```ss
-mem values:u64(4)
+buf values:u64(4)
 
 main: {
   values[0] = 10
@@ -41,7 +41,7 @@ Offsets are byte offsets. `values[8]` is the second `u64`, not element index `8`
 Use `&` to compute an address without reading memory:
 
 ```ss
-mem buf:u8(128)
+buf buf:u8(128)
 
 main: {
   rsi = &buf
@@ -62,7 +62,7 @@ rsi = &buf[10]
 When a register contains an address, use brackets to load or store through it:
 
 ```ss
-mem buf:u8(16)
+buf buf:u8(16)
 
 main: {
   rax = &buf
@@ -88,7 +88,7 @@ rbx = [rax]:u64
 String literals assigned to writable memory copy bytes. No implicit NUL terminator is added:
 
 ```ss
-mem text:u8(16)
+buf text:u8(16)
 
 main: {
   [text] = "Hello"
@@ -108,7 +108,7 @@ main: {
 Use scaled register indexes for array-like access:
 
 ```ss
-mem values:u64 = [3, 5, 8, 13]
+buf values:u64 = [3, 5, 8, 13]
 
 main: {
   r8 = 2
@@ -131,7 +131,7 @@ layout Header {
   location:ptr
 }
 
-mem header:u8(Header)
+buf header:u8(Header)
 
 main: {
   [header + Header.tag]:u8 = 1

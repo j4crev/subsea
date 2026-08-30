@@ -1,4 +1,4 @@
-mem buf:u8(1024)
+buf buf:u8(1024)
 
 main: {
   linux.read(stdin, &buf, 1024)

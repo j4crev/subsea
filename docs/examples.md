@@ -10,7 +10,7 @@ The top-level `examples/control-flow-*.ss` programs demonstrate while, do-while,
 
 ## Strings
 
-The top-level [`examples/strings.ss`](../examples/strings.ss) program demonstrates string literals, stack `str` descriptors, writable global `mem`, writable stack byte buffers, and explicit reserved-memory pointer/length/capacity storage.
+The top-level [`examples/strings.ss`](../examples/strings.ss) program demonstrates string literals, stack `str` descriptors, writable global `buf`, writable stack byte buffers, and explicit reserved-memory pointer/length/capacity storage.
 
 ## Experimental Freestanding Examples
 

@@ -98,7 +98,7 @@ Raw assembly keeps hardware boundaries explicit. Prefer normal Subsea syntax whe
 Pointer-sized memory can store function addresses:
 
 ```ss
-mem handlers:ptr = [addr state_zero, addr state_one]
+buf handlers:ptr = [addr state_zero, addr state_one]
 
 main: {
   rax = 1

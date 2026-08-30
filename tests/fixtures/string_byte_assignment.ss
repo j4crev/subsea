@@ -1,4 +1,4 @@
-mem buf:u8(16)
+buf buf:u8(16)
 
 main: {
   const hi = "Hi\n"

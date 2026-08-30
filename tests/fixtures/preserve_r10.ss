@@ -1,4 +1,4 @@
-mem buf:u8(1)
+buf buf:u8(1)
 
 main: {
   r10 = 7

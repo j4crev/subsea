@@ -5,9 +5,9 @@ Subsea supports scalar floating-point operations through target floating registe
 ## Floating Memory And XMM Registers
 
 ```ss
-mem left:f64 = 1.5
-mem right:f64 = 2.25
-mem result:f64 = 0.0
+buf left:f64 = 1.5
+buf right:f64 = 2.25
+buf result:f64 = 0.0
 
 main: {
   xmm0 = [left]
@@ -55,7 +55,7 @@ main: {
 Cast floating operands into integer registers with integer widths. Float-to-int casts truncate toward zero:
 
 ```ss
-mem value:f64 = 42.9
+buf value:f64 = 42.9
 
 main: {
   rax = [value]::i64
@@ -71,7 +71,7 @@ NaN, negative unsigned values, and out-of-range runtime values error.
 Plain comparison operators work when the float width can be inferred from memory:
 
 ```ss
-mem threshold:f64 = 10.0
+buf threshold:f64 = 10.0
 
 main: {
   rax = 12
@@ -115,8 +115,8 @@ main: {
 Floating intrinsics use `f32` or `f64` widths:
 
 ```ss
-mem value:f64 = 9.0
-mem result:f64 = 0.0
+buf value:f64 = 9.0
+buf result:f64 = 0.0
 
 main: {
   xmm0 = sqrt([value]):f64
@@ -130,6 +130,6 @@ Supported typed intrinsics are `min`, `max`, `sqrt`, `round`, `floor`, `ceil`, a
 
 ## Exercises
 
-1. Cast an integer in `rax` to `f64`, add `0.5`, and store the result in `mem result:f64`.
+1. Cast an integer in `rax` to `f64`, add `0.5`, and store the result in `buf result:f64`.
 2. Use `sqrt(144):u64` and print the integer result.
 3. Compare two `f64` memory values and exit with code `0` if the first is smaller, otherwise `1`.

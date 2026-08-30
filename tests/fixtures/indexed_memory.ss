@@ -1,5 +1,5 @@
-mem values:u64(3)
-mem bytes:u8(8)
+buf values:u64(3)
+buf bytes:u8(8)
 
 main: {
   values[0] = 10

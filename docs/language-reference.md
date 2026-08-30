@@ -126,7 +126,7 @@ const pi:f64 = 3.14159
 linux.print pi  // valid
 ```
 
-Floating-point literals are valid in typed `const` and top-level `mem` scalar initializers. They can also be used as runtime operands when a floating-point width is supplied by context, such as `xmm0 = xmm0 f64+ 1.5`; assignments like `rax = 1.5` are rejected.
+Floating-point literals are valid in typed `const` and top-level `buf` scalar initializers. They can also be used as runtime operands when a floating-point width is supplied by context, such as `xmm0 = xmm0 f64+ 1.5`; assignments like `rax = 1.5` are rejected.
 
 ## Bitwise Operations
 
@@ -180,8 +180,8 @@ jmp .done if rcx >= 10 // invalid: use i>= or u>=
 Valid floating-point comparisons:
 
 ```ss
-mem left:f64 = 1.5
-mem right:f64 = 2.25
+buf left:f64 = 1.5
+buf right:f64 = 2.25
 
 jmp .less if xmm0 < [right]    // valid: width inferred from f64 memory
 jmp .less if xmm0 f64< xmm1    // valid: explicit f64 comparison
@@ -379,7 +379,7 @@ Floating-point runtime formatting is not supported yet.
 - Negative return values in `rax` are syscall errors.
 
 ```ss
-mem buf:u8(1024)
+buf buf:u8(1024)
 
 main: {
   linux.read(stdin, &buf, 1024)
@@ -466,10 +466,10 @@ add: {
 
 The stack must also remain balanced across function calls. A callee may move `rsp` while using the stack, but before `ret`, it must undo its own stack changes so `rsp` points at the return address. After `ret`, the caller should see the stack in the same state as before it made the call. Since `rbp` is callee-preserved, any function that uses it as a frame pointer must restore the caller's original `rbp` before returning.
 
-Calls may also target a 64-bit register or memory operand containing a function address (more on `mem` in [Memory And Pointers](#memory-and-pointers)):
+Calls may also target a 64-bit register or memory operand containing a function address (more on `buf` in [Memory And Pointers](#memory-and-pointers)):
 
 ```ss
-mem callback:ptr = addr handler
+buf callback:ptr = addr handler
 
 main: {
   rax = [callback]
@@ -582,7 +582,7 @@ Imports are intentionally narrow: only explicitly listed exported symbols can be
 
 ```ss
 // lib/tables.ss
-export mem lookup:u8 = [10, 20, 30]
+export buf lookup:u8 = [10, 20, 30]
 
 export data metadata section ".metadata" {
   u64 1
@@ -669,10 +669,10 @@ other: {
 
 Symbolic `jmp .<label>` cannot jump from one function's local labels to another function's local labels.
 
-Jumps may also target a 64-bit register or memory operand containing an address (more on `mem` in the next section). So, it's possible to jump to another function. This is useful for dispatch tables and low-level runtimes:
+Jumps may also target a 64-bit register or memory operand containing an address (more on `buf` in the next section). So, it's possible to jump to another function. This is useful for dispatch tables and low-level runtimes:
 
 ```ss
-mem handlers:ptr = [addr state_zero, addr state_one]
+buf handlers:ptr = [addr state_zero, addr state_one]
 
 main: {
   rax = 1
@@ -698,22 +698,22 @@ An indirect `jmp` transfers control to an unknown destination, so the manual pus
 
 ## Memory And Pointers
 
-Top-level `mem` declarations allocate static writable memory for the lifetime of the program, similar to Assembly `.data` or `.bss` storage, not heap allocation. Bracketed memory operands load from or store through memory, while `&` computes an address without reading memory.
+Top-level `buf` declarations allocate static writable memory for the lifetime of the program, similar to Assembly `.data` or `.bss` storage, not heap allocation. Bracketed memory operands load from or store through memory, while `&` computes an address without reading memory.
 
 Use `align` to control the starting address independently of the element width:
 
 ```ss
-mem packet_buffer:u8(2048) align 64
-mem page:u8(4096) align 4096
+buf packet_buffer:u8(2048) align 64
+buf page:u8(4096) align 4096
 ```
 
 Alignment must be a non-zero power of two and may use a compile-time layout constant. It changes the declaration's starting address, not the number of bytes or the spacing between array elements.
 
-Memory operands rooted at declared `mem` storage infer the declaration width:
+Memory operands rooted at declared `buf` storage infer the declaration width:
 
 ```ss
-mem single:f32 = 1.5
-mem double:f64 = 2.25
+buf single:f32 = 1.5
+buf double:f64 = 2.25
 
 main: {
   xmm0 = [single]
@@ -725,12 +725,12 @@ main: {
 }
 ```
 
-The inferred width is the access width; address arithmetic remains byte-based. `mem nums:u64(8)` makes `nums[8]` a `u64` access to the second element.
+The inferred width is the access width; address arithmetic remains byte-based. `buf nums:u64(8)` makes `nums[8]` a `u64` access to the second element.
 
-Use `&` to pass the address of `mem` storage:
+Use `&` to pass the address of `buf` storage:
 
 ```ss
-mem buf:u8(128)
+buf buf:u8(128)
 rsi = &buf
 ```
 
@@ -744,31 +744,31 @@ rax = &rax
 `&[...]` is valid and computes a raw address expression without loading memory. See [Memory Arithmetic](#memory-arithmetic).
 
 ```ss
-mem count:u16 = 3
-mem ratio:f64 = 1.5
-mem buf:u8(128)
-mem greeting:u8 = "hello\n"   // stored as bytes
-mem values:u16 = [1, 2, 3]    // array initialization
-mem fill:u8 = repeat(4, 0xff)
-mem callback:ptr = addr main  // store's `main`'s address
+buf count:u16 = 3
+buf ratio:f64 = 1.5
+buf buf:u8(128)
+buf greeting:u8 = "hello\n"   // stored as bytes
+buf values:u16 = [1, 2, 3]    // array initialization
+buf fill:u8 = repeat(4, 0xff)
+buf callback:ptr = addr main  // store's `main`'s address
 
 main: {
   linux.exit 0
 }
 ```
 
-- `mem count:u16 = 3` allocates one writable `u16` memory cell initialized to `3`
-- `mem buf:u8(128)` allocates 128 zero-initialized writable `u8` cells.
-- `mem ratio:f64 = 1.5` allocates one writable `f64` memory cell initialized to `1.5`
-- `mem greeting:u8 = "hello\n"` allocates writable bytes initialized from the string literal. String memory initializers require `u8` width and do not add an implicit NUL terminator.
-- `mem values:u16 = [1, 2, 3]` allocates initialized writable arrays. Each value is range-checked against the declared width.
-- `mem fill:u8 = repeat(4, 0xff)` emits four initialized `u8` values. The `repeat` form uses `repeat(<count>, <value>)`.
-- `mem callback:ptr = addr main` allocates one pointer-sized address constant. On x86-64, `ptr` is 8 bytes and emits `.quad` data.
+- `buf count:u16 = 3` allocates one writable `u16` memory cell initialized to `3`
+- `buf buf:u8(128)` allocates 128 zero-initialized writable `u8` cells.
+- `buf ratio:f64 = 1.5` allocates one writable `f64` memory cell initialized to `1.5`
+- `buf greeting:u8 = "hello\n"` allocates writable bytes initialized from the string literal. String memory initializers require `u8` width and do not add an implicit NUL terminator.
+- `buf values:u16 = [1, 2, 3]` allocates initialized writable arrays. Each value is range-checked against the declared width.
+- `buf fill:u8 = repeat(4, 0xff)` emits four initialized `u8` values. The `repeat` form uses `repeat(<count>, <value>)`.
+- `buf callback:ptr = addr main` allocates one pointer-sized address constant. On x86-64, `ptr` is 8 bytes and emits `.quad` data.
 
 Pointer-sized arrays are useful for static dispatch tables and address lists:
 
 ```ss
-mem handlers:ptr = [addr init, addr update, addr shutdown]
+buf handlers:ptr = [addr init, addr update, addr shutdown]
 ```
 
 `ptr` memory initializers currently require `addr <symbol>` values; integer pointer literals are intentionally not accepted yet.
@@ -778,7 +778,7 @@ mem handlers:ptr = [addr init, addr update, addr shutdown]
 Use `slice(<ptr>, <len>)` to create a string view over bytes that already exist in memory. It does not copy or allocate.
 
 ```ss
-mem buf:u8(1024)
+buf buf:u8(1024)
 
 main: {
   rax = 0
@@ -795,11 +795,11 @@ main: {
 
 ## Memory Arithmetic
 
-Declared memory can be indexed with byte offsets. The access width is inferred from the `mem` declaration unless you add an explicit width:
+Declared memory can be indexed with byte offsets. The access width is inferred from the `buf` declaration unless you add an explicit width:
 
 ```ss
-mem values:u64(4)
-mem bytes:u8(128)
+buf values:u64(4)
+buf bytes:u8(128)
 
 values[0] = 10
 values[8] = 20
@@ -812,7 +812,7 @@ al = bytes[rax]   // u8 load
 String literals can be assigned to memory operands to copy their bytes into writable memory. String byte assignment does not add an implicit NUL terminator, and empty string assignments are rejected:
 
 ```ss
-mem buf:u8(16)
+buf buf:u8(16)
 
 main: {
   const hi = "Hi\n"
@@ -894,20 +894,20 @@ layout Point align 8 {
   y:i64
 }
 
-mem point:u8(Point.size) align Point.align
+buf point:u8(Point.size) align Point.align
 
 [point + Point.x]:i64 = 10
 [point + Point.y]:i64 = 20
 ```
 
-For a byte buffer whose size and alignment are entirely supplied by a layout, the shorthand `mem point:u8(Point)` is equivalent to the declaration above. An explicit larger alignment may still be supplied; a smaller one is rejected.
+For a byte buffer whose size and alignment are entirely supplied by a layout, the shorthand `buf point:u8(Point)` is equivalent to the declaration above. An explicit larger alignment may still be supplied; a smaller one is rejected.
 
 Fields use natural alignment and padding. The synthesized constants
 `Point.x`, `Point.y`, `Point.size`, and `Point.align` are folded into ordinary integer offsets during parsing. Layout declarations currently use scalar widths, are module-local, and must appear before use. `layout` alignment may increase natural alignment but cannot reduce a field's required alignment.
 
 Layout fields retain declaration order. Each field is aligned naturally, so field order can affect offsets, padding, and total layout size, though the layout alignment remains the maximum alignment required by any field. Ordering fields from largest to smallest alignment generally minimizes padding.
 
-> Why the `u8` in `mem name:u8(Layout)`? It describes the backing allocation unit and default unqualified access width; and should be the default for use with layouts. Using a wider backing width multiplies the allocation size by that width.
+> Why the `u8` in `buf name:u8(Layout)`? It describes the backing allocation unit and default unqualified access width; and should be the default for use with layouts. Using a wider backing width multiplies the allocation size by that width.
 
 ## Stack Variables
 
@@ -961,10 +961,10 @@ rsi = message.ptr
 rdx = message.len
 ```
 
-A stack string can also be a view over writable `mem` storage. The descriptor remains in the stack frame, while changing the backing bytes changes what the string prints:
+A stack string can also be a view over writable `buf` storage. The descriptor remains in the stack frame, while changing the backing bytes changes what the string prints:
 
 ```ss
-mem text:u8(16)
+buf text:u8(16)
 
 main: {
   [text] = "Hello"
@@ -981,7 +981,7 @@ main: {
 }
 ```
 
-Use a stack byte buffer when the writable backing storage should be local to the current function - unlike global `mem`. The buffer has a fixed capacity, is zero-initialized, and can be used as the backing storage for a stack `str` descriptor:
+Use a stack byte buffer when the writable backing storage should be local to the current function - unlike global `buf`. The buffer has a fixed capacity, is zero-initialized, and can be used as the backing storage for a stack `str` descriptor:
 
 ```ss
 main: {
@@ -1044,9 +1044,9 @@ helper: {
 Scalar floating-point arithmetic uses explicit width-prefixed operators:
 
 ```ss
-mem left:f64 = 1.5
-mem right:f64 = 2.25
-mem result:f64 = 0.0
+buf left:f64 = 1.5
+buf right:f64 = 2.25
+buf result:f64 = 0.0
 
 main: {
   xmm0 = [left]
@@ -1064,7 +1064,7 @@ main: {
 
 - Supported scalar floating-point operators are `f32+`, `f32-`, `f32*`, `f32/`, `f64+`, `f64-`, `f64*`, and `f64/`
 - Floating-point arithmetic destinations must be XMM registers.
-- Operands must be XMM registers, floating-point memory operands, `f32`/`f64` const bindings, stack float variables, or float literals matching the operator width. Memory widths may be explicit or inferred from a declared `mem` base.
+- Operands must be XMM registers, floating-point memory operands, `f32`/`f64` const bindings, stack float variables, or float literals matching the operator width. Memory widths may be explicit or inferred from a declared `buf` base.
 - XMM register-to-register moves are supported with normal assignment syntax, such as `xmm2 = xmm0`.
 
 Use `::f32` or `::f64` to cast 32-bit or 64-bit integer register/memory operands into XMM registers:
@@ -1077,7 +1077,7 @@ xmm1 = rax::f64
 Use `::i8`, `::i16`, `::i32`, `::i64`, or the corresponding unsigned widths to cast floating-point operands into integer registers. Float-to-int casts truncate toward zero. Register sources must carry an explicit floating-point width (`s`/`d` on AArch64); XMM sources default to `f64` on x86-64.
 
 ```ss
-mem ratio:f64 = 1.5
+buf ratio:f64 = 1.5
 rax = [ratio]::i64
 ecx = [ratio]::i32
 ```
@@ -1096,7 +1096,7 @@ error.
 Floating-point literals and const operands lower to compiler-emitted readonly storage because x86-64 scalar floating-point instructions do not encode decimal float immediates directly. Plain `+`, `-`, and `*` can be used for floating-point arithmetic when an operand supplies an unambiguous `f32` or `f64` width. Use width-prefixed operators when both operands are ambiguous, such as XMM register-to-register or XMM register-to-float-literal arithmetic:
 
 ```ss
-mem value:f64 = 2.25
+buf value:f64 = 2.25
 
 main: {
   const ratio:f64 = 1.5
@@ -1126,7 +1126,7 @@ main: {
 Floating-point comparisons use ordered semantics. If either operand is NaN, the jump is not taken. Plain comparison operators work when a float width can be inferred from an operand:
 
 ```ss
-mem left:f64 = 1.5
+buf left:f64 = 1.5
 
 main: {
   xmm0 = [left]
@@ -1402,11 +1402,11 @@ eax = [addr]  // 32-bit load
 [addr] = eax  // 32-bit store
 ```
 
-Memory operands rooted at declared `mem` storage infer the declared width instead:
+Memory operands rooted at declared `buf` storage infer the declared width instead:
 
 ```ss
-mem buf:u8(8)
-mem count:u64 = 0
+buf buf:u8(8)
+buf count:u64 = 0
 
 [buf] = 72       // u8 store
 [buf + 1] = 105  // u8 store; offset is still byte-based

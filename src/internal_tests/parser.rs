@@ -381,7 +381,7 @@ fn parses_hex_literals_in_integer_contexts() {
         Token::Zero,
         tnum("0x10"),
         Token::RBrace,
-        Token::Mem,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -450,7 +450,7 @@ fn parses_hex_literals_in_integer_contexts() {
 #[test]
 fn parses_binary_literals_in_integer_contexts() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -523,7 +523,7 @@ fn rejects_string_binding_as_operand() {
 #[test]
 fn allows_string_binding_as_memory_assignment_source() {
     let mut tokens = vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -2152,7 +2152,7 @@ fn rejects_typed_integer_binding_out_of_range() {
 #[test]
 fn parses_memory_scalar_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2178,7 +2178,7 @@ fn parses_memory_scalar_declaration() {
 #[test]
 fn parses_memory_array_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("values"),
         Token::Colon,
         tid("u16"),
@@ -2214,7 +2214,7 @@ fn parses_memory_array_declaration() {
 #[test]
 fn parses_memory_string_bytes_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("greeting"),
         Token::Colon,
         tid("u8"),
@@ -2244,7 +2244,7 @@ fn parses_memory_string_bytes_declaration() {
 #[test]
 fn parses_memory_repeat_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("fill"),
         Token::Colon,
         tid("u8"),
@@ -2276,7 +2276,7 @@ fn parses_memory_repeat_declaration() {
 #[test]
 fn parses_memory_pointer_address_array() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("table"),
         Token::Colon,
         tid("ptr"),
@@ -2317,7 +2317,7 @@ fn parses_memory_pointer_address_array() {
 #[test]
 fn rejects_string_initializer_for_non_u8_memory() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("greeting"),
         Token::Colon,
         tid("u16"),
@@ -2336,7 +2336,7 @@ fn rejects_string_initializer_for_non_u8_memory() {
 #[test]
 fn rejects_integer_initializer_for_ptr_memory() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2355,7 +2355,7 @@ fn rejects_integer_initializer_for_ptr_memory() {
 #[test]
 fn rejects_unknown_memory_address_target() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2380,7 +2380,7 @@ fn rejects_unknown_memory_address_target() {
 #[test]
 fn parses_float_memory_scalar_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("ratio"),
         Token::Colon,
         tid("f32"),
@@ -2720,7 +2720,7 @@ fn rejects_xmm_register_as_memory_address() {
 #[test]
 fn parses_memory_buffer_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -2747,13 +2747,13 @@ fn parses_memory_buffer_declaration() {
 #[test]
 fn rejects_duplicate_memory_names() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("count"),
         Token::Colon,
         tid("u16"),
         Token::Equals,
         tnum("3"),
-        Token::Mem,
+        tid("buf"),
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2772,7 +2772,7 @@ fn rejects_duplicate_memory_names() {
 #[test]
 fn rejects_zero_length_memory_buffer() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -2792,7 +2792,7 @@ fn rejects_zero_length_memory_buffer() {
 #[test]
 fn rejects_label_that_conflicts_with_memory_name() {
     let mut program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("count"),
         Token::Colon,
         tid("u8"),

@@ -1,5 +1,5 @@
-mem callback:ptr = addr print_callback
-mem exits:ptr = [addr done_zero, addr done_one]
+buf callback:ptr = addr print_callback
+buf exits:ptr = [addr done_zero, addr done_one]
 
 main: {
   rax = [callback]

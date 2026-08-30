@@ -6,8 +6,8 @@ layout Header {
   location:ptr
 }
 
-// Equivalent to: mem header:u8(Header.size) align Header.align
-mem header:u8(Header)
+// Equivalent to: buf header:u8(Header.size) align Header.align
+buf header:u8(Header)
 
 main: {
   [header + Header.tag]:u8 = 1

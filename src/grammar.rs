@@ -86,7 +86,6 @@ pub enum Token {
     Keep,
     Layout,
     LocalIdent(String),
-    Mem,
     Out,
     Pop,
     Print,

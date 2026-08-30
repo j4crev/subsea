@@ -1,4 +1,4 @@
-mem buf:u8(8)
+buf buf:u8(8)
 
 main: {
   stack literal:str = "literal\n"

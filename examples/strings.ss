@@ -1,8 +1,8 @@
 // Strings in Subsea are views over bytes: ptr + len.
-// The bytes can come from read-only literals, global mem, stack buffers,
+// The bytes can come from read-only literals, global buf, stack buffers,
 // or explicit Linux virtual memory reservations.
 
-mem global_text:u8(32)
+buf global_text:u8(32)
 
 main: {
   linux.print "literal const/view\n"
@@ -10,7 +10,7 @@ main: {
   stack literal:str = "stack str over rodata\n"
   linux.print literal
 
-  [global_text] = "global mem view\n"
+  [global_text] = "global buf view\n"
   stack global_view:str = slice(&global_text, 16)
   linux.print global_view
 

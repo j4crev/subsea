@@ -36,8 +36,8 @@ fn annotated_assembly_marks_declarations_and_generated_regions() {
 
     assert!(output.status.success());
     let assembly = String::from_utf8_lossy(&output.stdout);
-    assert!(assembly.contains("# mem values:u64(3)"));
-    assert!(assembly.contains("# mem bytes:u8(8)"));
+    assert!(assembly.contains("# buf values:u64(3)"));
+    assert!(assembly.contains("# buf bytes:u8(8)"));
     assert!(assembly.contains("# compiler-generated: static data and text setup"));
     assert!(assembly.contains("# compiler-generated: function prologue"));
 

@@ -1,4 +1,4 @@
-mem callback:ptr = addr main
+buf callback:ptr = addr main
 
 main: {
   stack signed:i64 = -7
