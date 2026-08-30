@@ -24,7 +24,7 @@ GNU `objcopy` is not needed for normal `x86` programs. It is used only by the ex
 Download the archive and its checksum from the v0.1.0 GitHub release, verify it before extraction, and install the binary:
 
 ```sh
-version=0.1.0
+version=0.4.0
 asset="subsea-${version}-x86_64-linux.tar.gz"
 base="https://github.com/j4crev/subsea/releases/download/v${version}"
 curl -fLO "$base/$asset"

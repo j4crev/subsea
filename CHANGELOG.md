@@ -2,6 +2,16 @@
 
 All notable user-visible changes to Subsea are documented here.
 
+## [0.4.0] - 2026-08-30
+
+### Breaking
+
+- Renamed top-level `mem` declarations to `buf`; use `buf name:type...` for static writable storage.
+
+### Changed
+
+- Refactored tutorials so static memory and pointers are introduced before stack string descriptors and input, with manual `push` / `pop` covered alongside function preservation rules.
+
 ## [0.3.0] - 2026-08-27
 
 ### Added
@@ -47,5 +57,7 @@ First public release.
 - Raw freestanding binaries are not bootable without platform-specific boot support.
 - Experimental targets do not carry the stable target's compatibility commitment.
 
+[0.4.0]: https://github.com/j4crev/subsea/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/j4crev/subsea/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/j4crev/subsea/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/j4crev/subsea/releases/tag/v0.1.0
-[0.2.0]: https://github.com/j4crev/subsea/releases/tag/v0.2.0
