@@ -1,6 +1,6 @@
 # Lesson 4: Memory And Pointers
 
-Subsea gives you explicit static memory, pointer arithmetic, address-of, string views, and compile-time layout constants.
+Subsea gives you explicit static memory, pointer arithmetic, address-of, raw memory operands, and compile-time layout constants.
 
 ## Static Memory
 
@@ -70,8 +70,8 @@ main: {
   [rax + 1]:u8 = 105
   [rax + 2]:u8 = 10
 
-  stack text:str = slice(&buffer, 3)
-  linux.print text
+  bl = [rax]:u8
+  linux.print "first byte = {u8}\n", bl
   linux.exit 0
 }
 ```
@@ -83,7 +83,7 @@ Raw memory through a register needs an explicit width when the compiler cannot i
 rbx = [rax]:u64
 ```
 
-## Strings And Slices
+## Byte Writes
 
 String literals assigned to writable memory copy bytes. No implicit NUL terminator is added:
 
@@ -94,14 +94,13 @@ main: {
   [text] = "Hello"
   text[0] = 74
 
-  stack message:str = slice(&text, 5)
-  linux.print message
-  linux.print "\n"
+  al = text[0]
+  linux.print "first byte = {u8}\n", al
   linux.exit 0
 }
 ```
 
-`slice(ptr, len)` creates a string descriptor over existing bytes. It does not copy or allocate.
+The next lesson uses these bytes as string views.
 
 ## Scaled Indexing
 
@@ -148,5 +147,5 @@ Layouts are useful when you need C-like or hardware-specified byte layouts while
 ## Exercises
 
 1. Create a `u64` array of four numbers and print their sum.
-2. Copy `"Subsea\n"` into a `u8` buffer and print it with `slice`.
+2. Copy `"Subsea\n"` into a `u8` buffer and print its first byte.
 3. Define a layout with two `u16` fields and one `u64` field, then store and load each field.

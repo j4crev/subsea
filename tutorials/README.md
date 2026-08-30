@@ -9,7 +9,7 @@ Subsea is intentionally low-level. You work with real CPU registers, explicit me
 1. [First Program](01-first-program.md) - run a program, print text, and exit correctly.
 2. [Registers And Arithmetic](02-registers-and-arithmetic.md) - assign registers, use constants, widths, arithmetic, bitwise operators, and conversions.
 3. [Control Flow](03-control-flow.md) - use local labels, conditional jumps, comparisons, loops, and guard clauses.
-4. [Memory And Pointers](04-memory-and-pointers.md) - declare static memory, load/store through memory, use addresses, strings, slices, and layouts.
+4. [Memory And Pointers](04-memory-and-pointers.md) - declare static memory, load/store through memory, use addresses, raw memory operands, and layouts.
 5. [Stack And Input](05-stack-and-input.md) - use function-local storage, stack strings, stack buffers, and `linux.read`.
 6. [Functions And Modules](06-functions-and-modules.md) - call functions, return values in registers, respect preservation rules, document contracts, and import exports.
 7. [Floating Point And Intrinsics](07-floating-point-and-intrinsics.md) - use XMM registers, floating memory, casts, comparisons, and typed intrinsics.

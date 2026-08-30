@@ -90,28 +90,8 @@ main: {
 
 The destination must be address-of writable memory or a 64-bit register containing an address. The size can be an immediate, integer const, 64-bit register, or 64-bit stack variable.
 
-## Manual Push And Pop
-
-For low-level stack manipulation, use `push` and `pop`:
-
-```ss
-main: {
-  rax = 42
-  push rax
-
-  rax = 0
-  pop rax
-
-
-  linux.print "restored = {u64}\n", rax
-  linux.exit 0
-}
-```
-
-Manual stack operations must be balanced. Every reachable `ret` and local label path must have a consistent stack depth.
-
 ## Exercises
 
 1. Store a loop counter in a stack variable and print `0` through `9`.
 2. Read a line into a stack buffer and print only the first five bytes using `slice(&buffer, 5)`.
-3. Use `push` and `pop` around a `call` to preserve a caller-owned register.
+3. Read a line into a stack buffer and print the number of bytes read before printing the input.

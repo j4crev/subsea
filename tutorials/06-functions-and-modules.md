@@ -56,6 +56,28 @@ add: {
 }
 ```
 
+`push` and `pop` are pointer-width stack operations. Use them when you need explicit save/restore behavior around a call:
+
+```ss
+main: {
+  rax = 42
+  push rax
+
+  call clobber_rax
+
+  pop rax
+  linux.print "restored = {u64}\n", rax
+  linux.exit 0
+}
+
+clobber_rax: {
+  rax = 0
+  ret
+}
+```
+
+Manual stack operations must be balanced. Every reachable `ret` and local label path must have a consistent stack depth.
+
 ## Function Contracts
 
 Contracts document a physical register interface:
@@ -141,5 +163,6 @@ Function-local `const` bindings are not importable.
 ## Exercises
 
 1. Write `max2` that takes `rdi` and `rsi`, returns the larger unsigned value in `rax`, and call it from `main`.
-2. Add a function contract to `max2`.
-3. Move `max2` into `lib/math.ss`, export it, import it from `main.ss`, and run the program.
+2. Use `push` and `pop` around a `call` to preserve a caller-owned register.
+3. Add a function contract to `max2`.
+4. Move `max2` into `lib/math.ss`, export it, import it from `main.ss`, and run the program.
