@@ -5,15 +5,15 @@ Subsea supports scalar floating-point operations through target floating registe
 ## Floating Memory And XMM Registers
 
 ```ss
-mem left:f64 = 1.5
-mem right:f64 = 2.25
-mem result:f64 = 0.0
+let mut left:f64 = 1.5
+let mut right:f64 = 2.25
+let mut result:f64 = 0.0
 
 main: {
-  xmm0 = [left]
-  xmm1 = [right]
+  xmm0 = left
+  xmm1 = right
   xmm0 = xmm0 f64+ xmm1
-  [result] = xmm0
+  result = xmm0
 
   linux.exit 0
 }
@@ -30,7 +30,7 @@ Floating-point constants need an explicit `f32` or `f64` width:
 ```ss
 main: {
   const ratio:f64 = 1.5
-  stack value:f64 = 2.0
+  let mut value:f64 = 2.0
 
   xmm0 = value
   xmm0 = xmm0 f64* ratio
@@ -55,7 +55,7 @@ main: {
 Cast floating operands into integer registers with integer widths. Float-to-int casts truncate toward zero:
 
 ```ss
-mem value:f64 = 42.9
+let mut value:f64 = 42.9
 
 main: {
   rax = [value]::i64
@@ -71,7 +71,7 @@ NaN, negative unsigned values, and out-of-range runtime values error.
 Plain comparison operators work when the float width can be inferred from memory:
 
 ```ss
-mem threshold:f64 = 10.0
+let mut threshold:f64 = 10.0
 
 main: {
   rax = 12
@@ -115,13 +115,13 @@ main: {
 Floating intrinsics use `f32` or `f64` widths:
 
 ```ss
-mem value:f64 = 9.0
-mem result:f64 = 0.0
+let mut value:f64 = 9.0
+let mut result:f64 = 0.0
 
 main: {
-  xmm0 = sqrt([value]):f64
+  xmm0 = sqrt(value):f64
   xmm1 = floor(1.75):f64
-  [result] = xmm0
+  result = xmm0
   linux.exit 0
 }
 ```
@@ -130,6 +130,6 @@ Supported typed intrinsics are `min`, `max`, `sqrt`, `round`, `floor`, `ceil`, a
 
 ## Exercises
 
-1. Cast an integer in `rax` to `f64`, add `0.5`, and store the result in `mem result:f64`.
+1. Cast an integer in `rax` to `f64`, add `0.5`, and store the result in `let mut result:f64`.
 2. Use `sqrt(144):u64` and print the integer result.
 3. Compare two `f64` memory values and exit with code `0` if the first is smaller, otherwise `1`.

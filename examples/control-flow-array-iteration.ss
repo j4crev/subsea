@@ -1,4 +1,4 @@
-mem values:u64(4)
+buf values:u64(4)
 
 main: {
   values[0] = 10

@@ -2,7 +2,7 @@
 
 These lessons teach Subsea progressively, starting from a runnable Linux program and ending with the low-level features that make Subsea useful as an assembly alternative.
 
-Subsea is intentionally low-level. You work with real CPU registers, explicit memory widths, labels, syscalls, and target-specific details, but you get readable assignment syntax, checked widths, formatted printing, stack variables, imports, layouts, and other compiler help.
+Subsea is intentionally low-level. You work with real CPU registers, explicit memory widths, labels, syscalls, and target-specific details, but you get readable assignment syntax, checked widths, formatted printing, frame-backed variables, imports, layouts, and other compiler help.
 
 ## Lessons
 

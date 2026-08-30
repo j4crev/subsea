@@ -82,10 +82,10 @@ Contracts do not change call syntax. They make the register interface explicit a
 Calls can target a register or memory operand containing a function address:
 
 ```ss
-mem callback:ptr = addr handler
+let mut callback:ptr = addr handler
 
 main: {
-  rax = [callback]
+  rax = callback
   call rax
   linux.exit 0
 }
@@ -127,7 +127,7 @@ Only exported symbols can be imported. Private helpers and storage can still be 
 Top-level memory and data can also be exported:
 
 ```ss
-export mem lookup:u8 = [10, 20, 30]
+export buf lookup:u8 = [10, 20, 30]
 ```
 
 Then import it:

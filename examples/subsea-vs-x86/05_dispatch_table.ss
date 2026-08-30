@@ -1,4 +1,4 @@
-mem handlers:ptr = [addr add_ten, addr double_value, addr subtract_three]
+buf handlers:ptr = [addr add_ten, addr double_value, addr subtract_three]
 
 main: {
   rdi = 7

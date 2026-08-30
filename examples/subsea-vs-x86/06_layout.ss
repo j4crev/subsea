@@ -4,7 +4,7 @@ layout Header {
   location:ptr
 }
 
-mem header:u8(Header)
+buf header:u8(Header)
 
 main: {
   [header + Header.tag]:u8 = 1

@@ -1,45 +1,45 @@
 // Strings in Subsea are views over bytes: ptr + len.
-// The bytes can come from read-only literals, global mem, stack buffers,
+// The bytes can come from read-only literals, global buffers, local buffers,
 // or explicit Linux virtual memory reservations.
 
-mem global_text:u8(32)
+buf global_text:u8(32)
 
 main: {
   linux.print "literal const/view\n"
 
-  stack literal:str = "stack str over rodata\n"
+  let literal:str = "stack str over rodata\n"
   linux.print literal
 
-  [global_text] = "global mem view\n"
-  stack global_view:str = slice(&global_text, 16)
+  [global_text] = "global buffer view\n"
+  let global_view:str = slice(&global_text, 19)
   linux.print global_view
 
   global_text[0] = 71
-  stack changed_global:str = slice(&global_text, 16)
+  let changed_global:str = slice(&global_text, 19)
   linux.print changed_global
 
-  stack local_bytes:u8(32)
+  buf local_bytes:u8(32)
   [local_bytes] = "stack buffer view\n"
-  stack local_view:str = slice(&local_bytes, 18)
+  let local_view:str = slice(&local_bytes, 18)
   linux.print local_view
 
   local_bytes[0]:u8 = 83
-  stack changed_local:str = slice(&local_bytes, 18)
+  let changed_local:str = slice(&local_bytes, 18)
   linux.print changed_local
 
-  stack ptr:ptr = 0
-  stack len:u64 = 10
-  stack cap:u64 = 4096
+  let mut pointer:ptr = 0
+  let mut len:u64 = 10
+  let mut cap:u64 = 4096
 
   rax = linux.reserve(cap)
   jmp .error if rax i< 0
-  ptr = rax
+  pointer = rax
 
   [rax] = "Heap view\n"
-  stack reserved_view:str = slice(rax, len)
+  let reserved_view:str = slice(rax, len)
   linux.print reserved_view
 
-  linux.release(ptr, cap)
+  linux.release(pointer, cap)
   jmp .error if rax i< 0
 
   linux.exit 0

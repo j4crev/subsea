@@ -2,6 +2,12 @@
 
 All notable user-visible changes to Subsea are documented here.
 
+## Unreleased
+
+### Breaking
+
+- Replaced source-level `mem`/declaration-form `stack` declarations with `let`, `let mut`, and `buf` syntax.
+
 ## [0.3.0] - 2026-08-27
 
 ### Added
