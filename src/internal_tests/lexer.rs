@@ -212,6 +212,7 @@ fn lexes_storage_and_cleanup_keywords() {
     for (source, token) in [
         ("const", Token::Const),
         ("asm", Token::Asm),
+        ("buf", Token::Buf),
         ("from", Token::From),
         ("hlt", Token::Ident(String::from("hlt"))),
         ("in", Token::In),

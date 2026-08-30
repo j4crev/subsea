@@ -103,7 +103,7 @@ impl Parser {
                 let declaration = self.parse_data_declaration()?;
                 self.record_named_span(&declaration.name, declaration_start);
                 data.push(declaration);
-            } else if self.starts_buf_declaration() {
+            } else if matches!(self.peek(), Some(Token::Buf)) {
                 let declaration = self.parse_memory_declaration()?;
                 self.record_named_span(memory_declaration_name(&declaration), declaration_start);
                 memory.push(declaration);
@@ -117,7 +117,7 @@ impl Parser {
                 labels.push(label);
             } else if matches!(self.peek(), Some(Token::Export)) {
                 match self.tokens.get(self.position + 1) {
-                    Some(Token::Ident(name)) if name == "buf" => {
+                    Some(Token::Buf) => {
                         self.advance();
                         let declaration = self.parse_memory_declaration()?;
                         self.record_named_span(
@@ -695,18 +695,8 @@ impl Parser {
             .record_label(name, Span::new(first.source, first.start, spans[end].end));
     }
 
-    fn starts_buf_declaration(&self) -> bool {
-        matches!(self.tokens.get(self.position), Some(Token::Ident(name)) if name == "buf")
-            && matches!(self.tokens.get(self.position + 1), Some(Token::Ident(_)))
-            && matches!(self.tokens.get(self.position + 2), Some(Token::Colon))
-    }
-
     fn parse_memory_declaration(&mut self) -> Result<MemoryDeclaration, String> {
-        match self.advance() {
-            Some(Token::Ident(name)) if name == "buf" => {}
-            Some(token) => return Err(format!("Expected buf declaration, found {token:?}")),
-            None => return Err(String::from("Expected buf declaration, found end of input")),
-        }
+        self.expect(Token::Buf, "Expected buf declaration")?;
 
         let name = self.expect_ident("buffer name after buf")?;
 

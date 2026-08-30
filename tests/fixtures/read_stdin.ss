@@ -1,8 +1,8 @@
-buf buf:u8(1024)
+buf buffer:u8(1024)
 
 main: {
-  linux.read(stdin, &buf, 1024)
-  stack input:str = slice(&buf, rax)
+  linux.read(stdin, &buffer, 1024)
+  stack input:str = slice(&buffer, rax)
   linux.print input
   linux.exit 0
 }

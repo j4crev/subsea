@@ -381,7 +381,7 @@ fn parses_hex_literals_in_integer_contexts() {
         Token::Zero,
         tnum("0x10"),
         Token::RBrace,
-        tid("buf"),
+        Token::Buf,
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -450,7 +450,7 @@ fn parses_hex_literals_in_integer_contexts() {
 #[test]
 fn parses_binary_literals_in_integer_contexts() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -523,8 +523,8 @@ fn rejects_string_binding_as_operand() {
 #[test]
 fn allows_string_binding_as_memory_assignment_source() {
     let mut tokens = vec![
-        tid("buf"),
-        tid("buf"),
+        Token::Buf,
+        tid("buffer"),
         Token::Colon,
         tid("u8"),
         Token::LParen,
@@ -538,7 +538,7 @@ fn allows_string_binding_as_memory_assignment_source() {
         Token::Equals,
         text("hi"),
         Token::LBracket,
-        tid("buf"),
+        tid("buffer"),
         Token::RBracket,
         Token::Equals,
         tid("message"),
@@ -817,7 +817,7 @@ fn parses_stack_string_slice() {
         Token::Slice,
         Token::LParen,
         Token::Ampersand,
-        tid("buf"),
+        tid("buffer"),
         Token::Comma,
         treg("rax"),
         Token::RParen,
@@ -830,7 +830,7 @@ fn parses_stack_string_slice() {
         vec![Instruction::StackString {
             name: s("input"),
             value: StringInitializer::Slice {
-                ptr: ptr("buf"),
+                ptr: ptr("buffer"),
                 len: reg("rax"),
             },
         }]
@@ -902,7 +902,7 @@ fn parses_read_from_stdin() {
         Token::Stdin,
         Token::Comma,
         Token::Ampersand,
-        tid("buf"),
+        tid("buffer"),
         Token::Comma,
         tnum("1024"),
         Token::RParen,
@@ -914,7 +914,7 @@ fn parses_read_from_stdin() {
         program.labels[0].instructions,
         vec![Instruction::Read {
             src: ReadSource::Stdin,
-            dst: ptr("buf"),
+            dst: ptr("buffer"),
             len: Operand::Immediate(1024),
         }]
     );
@@ -1273,7 +1273,7 @@ fn parses_address_of_indexed_memory() {
         treg("rsi"),
         Token::Equals,
         Token::Ampersand,
-        tid("buf"),
+        tid("buffer"),
         Token::LBracket,
         treg("rax"),
         Token::RBracket,
@@ -1370,7 +1370,7 @@ fn parses_string_bytes_assignment_to_raw_memory() {
 fn parses_string_bytes_assignment_to_declared_memory_index() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        tid("buf"),
+        tid("buffer"),
         Token::LBracket,
         tnum("0"),
         Token::RBracket,
@@ -1385,7 +1385,7 @@ fn parses_string_bytes_assignment_to_declared_memory_index() {
         vec![Instruction::Assign {
             dst: AssignmentTarget::Operand(Operand::Dereference {
                 address: crate::ast::Address {
-                    first: crate::ast::AddressTerm::Ident(s("buf")),
+                    first: crate::ast::AddressTerm::Ident(s("buffer")),
                     rest: vec![(
                         crate::ast::AddressOperator::Add,
                         crate::ast::AddressTerm::Immediate(0)
@@ -2152,7 +2152,7 @@ fn rejects_typed_integer_binding_out_of_range() {
 #[test]
 fn parses_memory_scalar_declaration() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2178,7 +2178,7 @@ fn parses_memory_scalar_declaration() {
 #[test]
 fn parses_memory_array_declaration() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("values"),
         Token::Colon,
         tid("u16"),
@@ -2214,7 +2214,7 @@ fn parses_memory_array_declaration() {
 #[test]
 fn parses_memory_string_bytes_declaration() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("greeting"),
         Token::Colon,
         tid("u8"),
@@ -2244,7 +2244,7 @@ fn parses_memory_string_bytes_declaration() {
 #[test]
 fn parses_memory_repeat_declaration() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("fill"),
         Token::Colon,
         tid("u8"),
@@ -2276,7 +2276,7 @@ fn parses_memory_repeat_declaration() {
 #[test]
 fn parses_memory_pointer_address_array() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("table"),
         Token::Colon,
         tid("ptr"),
@@ -2317,7 +2317,7 @@ fn parses_memory_pointer_address_array() {
 #[test]
 fn rejects_string_initializer_for_non_u8_memory() {
     let error = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("greeting"),
         Token::Colon,
         tid("u16"),
@@ -2336,7 +2336,7 @@ fn rejects_string_initializer_for_non_u8_memory() {
 #[test]
 fn rejects_integer_initializer_for_ptr_memory() {
     let error = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2355,7 +2355,7 @@ fn rejects_integer_initializer_for_ptr_memory() {
 #[test]
 fn rejects_unknown_memory_address_target() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2380,7 +2380,7 @@ fn rejects_unknown_memory_address_target() {
 #[test]
 fn parses_float_memory_scalar_declaration() {
     let program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("ratio"),
         Token::Colon,
         tid("f32"),
@@ -2720,8 +2720,8 @@ fn rejects_xmm_register_as_memory_address() {
 #[test]
 fn parses_memory_buffer_declaration() {
     let program = parse(vec![
-        tid("buf"),
-        tid("buf"),
+        Token::Buf,
+        tid("buffer"),
         Token::Colon,
         tid("u8"),
         Token::LParen,
@@ -2737,7 +2737,7 @@ fn parses_memory_buffer_declaration() {
     assert_eq!(
         program.memory[0],
         MemoryDeclaration::Buffer {
-            name: s("buf"),
+            name: s("buffer"),
             width: MemoryWidth::U8,
             count: 128,
         }
@@ -2747,13 +2747,13 @@ fn parses_memory_buffer_declaration() {
 #[test]
 fn rejects_duplicate_memory_names() {
     let error = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("count"),
         Token::Colon,
         tid("u16"),
         Token::Equals,
         tnum("3"),
-        tid("buf"),
+        Token::Buf,
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2772,8 +2772,8 @@ fn rejects_duplicate_memory_names() {
 #[test]
 fn rejects_zero_length_memory_buffer() {
     let error = parse(vec![
-        tid("buf"),
-        tid("buf"),
+        Token::Buf,
+        tid("buffer"),
         Token::Colon,
         tid("u8"),
         Token::LParen,
@@ -2792,7 +2792,7 @@ fn rejects_zero_length_memory_buffer() {
 #[test]
 fn rejects_label_that_conflicts_with_memory_name() {
     let mut program = parse(vec![
-        tid("buf"),
+        Token::Buf,
         tid("count"),
         Token::Colon,
         tid("u8"),

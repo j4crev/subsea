@@ -1,11 +1,11 @@
-buf buf:u8(8)
+buf buffer:u8(8)
 
 main: {
   stack literal:str = "literal\n"
 
-  [buf]:u8 = 72
-  [buf + 1]:u8 = 105
-  stack input:str = slice(&buf, 2)
+  [buffer]:u8 = 72
+  [buffer + 1]:u8 = 105
+  stack input:str = slice(&buffer, 2)
 
   linux.print literal
   linux.print input

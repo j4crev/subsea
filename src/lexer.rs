@@ -198,6 +198,7 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
                 "jmp" => Some(Token::Jmp),
                 "keep" => Some(Token::Keep),
                 "layout" => Some(Token::Layout),
+                "buf" => Some(Token::Buf),
                 "nop" => Some(Token::Nop),
                 "out" => Some(Token::Out),
                 "pop" => Some(Token::Pop),
