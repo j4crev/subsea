@@ -379,11 +379,11 @@ Floating-point runtime formatting is not supported yet.
 - Negative return values in `rax` are syscall errors.
 
 ```ss
-buf buf:u8(1024)
+buf buffer:u8(1024)
 
 main: {
-  linux.read(stdin, &buf, 1024)
-  stack input:str = slice(&buf, rax)
+  linux.read(stdin, &buffer, 1024)
+  stack input:str = slice(&buffer, rax)
   linux.print input
   linux.exit 0
 }
@@ -730,8 +730,8 @@ The inferred width is the access width; address arithmetic remains byte-based. `
 Use `&` to pass the address of `buf` storage:
 
 ```ss
-buf buf:u8(128)
-rsi = &buf
+buf buffer:u8(128)
+rsi = &buffer
 ```
 
 Invalid address-of forms:
@@ -746,7 +746,7 @@ rax = &rax
 ```ss
 buf count:u16 = 3
 buf ratio:f64 = 1.5
-buf buf:u8(128)
+buf buffer:u8(128)
 buf greeting:u8 = "hello\n"   // stored as bytes
 buf values:u16 = [1, 2, 3]    // array initialization
 buf fill:u8 = repeat(4, 0xff)
@@ -758,7 +758,7 @@ main: {
 ```
 
 - `buf count:u16 = 3` allocates one writable `u16` memory cell initialized to `3`
-- `buf buf:u8(128)` allocates 128 zero-initialized writable `u8` cells.
+- `buf buffer:u8(128)` allocates 128 zero-initialized writable `u8` cells.
 - `buf ratio:f64 = 1.5` allocates one writable `f64` memory cell initialized to `1.5`
 - `buf greeting:u8 = "hello\n"` allocates writable bytes initialized from the string literal. String memory initializers require `u8` width and do not add an implicit NUL terminator.
 - `buf values:u16 = [1, 2, 3]` allocates initialized writable arrays. Each value is range-checked against the declared width.
@@ -778,16 +778,16 @@ buf handlers:ptr = [addr init, addr update, addr shutdown]
 Use `slice(<ptr>, <len>)` to create a string view over bytes that already exist in memory. It does not copy or allocate.
 
 ```ss
-buf buf:u8(1024)
+buf buffer:u8(1024)
 
 main: {
   rax = 0
   rdi = 0
-  rsi = &buf
+  rsi = &buffer
   rdx = 1024
   linux.syscall
 
-  stack input:str = slice(&buf, rax)
+  stack input:str = slice(&buffer, rax)
   linux.print input
   linux.exit 0
 }
@@ -812,12 +812,12 @@ al = bytes[rax]   // u8 load
 String literals can be assigned to memory operands to copy their bytes into writable memory. String byte assignment does not add an implicit NUL terminator, and empty string assignments are rejected:
 
 ```ss
-buf buf:u8(16)
+buf buffer:u8(16)
 
 main: {
   const hi = "Hi\n"
-  [buf] = hi
-  buf[3] = "Bye\n"
+  [buffer] = hi
+  buffer[3] = "Bye\n"
 
   linux.exit 0
 }
@@ -827,7 +827,7 @@ String byte assignment is memory-only. Use a memory destination without an expli
 
 ```ss
 [rax] = "Hi\n"     // valid
-buf[0] = "Hi\n"   // valid
+buffer[0] = "Hi\n"   // valid
 [rax] = hi         // valid when hi is a string binding
 rax = "Hi\n"      // invalid: destination is not memory
 [rax]:u8 = "Hi\n" // invalid: string writes multiple bytes
@@ -881,7 +881,7 @@ Nested dereferences and address-of inside memory operands are not supported:
 
 ```ss
 rbx = [[rax]]
-rbx = [&buf]
+rbx = [&buffer]
 ```
 
 ## Compile-Time Layouts
@@ -1405,20 +1405,20 @@ eax = [addr]  // 32-bit load
 Memory operands rooted at declared `buf` storage infer the declared width instead:
 
 ```ss
-buf buf:u8(8)
+buf buffer:u8(8)
 buf count:u64 = 0
 
-[buf] = 72       // u8 store
-[buf + 1] = 105  // u8 store; offset is still byte-based
-al = [buf]       // valid u8 load
-rax = [buf]      // invalid: u8 source with u64 destination
+[buffer] = 72       // u8 store
+[buffer + 1] = 105  // u8 store; offset is still byte-based
+al = [buffer]       // valid u8 load
+rax = [buffer]      // invalid: u8 source with u64 destination
 [count] = 3      // u64 store
 ```
 
 Subsea does not track value types inside registers. A register used as an address does not provide a memory access width:
 
 ```ss
-rax = &buf
+rax = &buffer
 [rax] = 72      // invalid: no memory width
 [rax]:u8 = 72   // valid
 ```

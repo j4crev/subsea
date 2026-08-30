@@ -41,10 +41,10 @@ Offsets are byte offsets. `values[8]` is the second `u64`, not element index `8`
 Use `&` to compute an address without reading memory:
 
 ```ss
-buf buf:u8(128)
+buf buffer:u8(128)
 
 main: {
-  rsi = &buf
+  rsi = &buffer
   rdx = 128
   linux.print "buffer address = {ptr}\n", rsi
   linux.exit 0
@@ -54,7 +54,7 @@ main: {
 Use `&name[offset]` for the address of indexed memory:
 
 ```ss
-rsi = &buf[10]
+rsi = &buffer[10]
 ```
 
 ## Raw Memory Operands
@@ -62,15 +62,15 @@ rsi = &buf[10]
 When a register contains an address, use brackets to load or store through it:
 
 ```ss
-buf buf:u8(16)
+buf buffer:u8(16)
 
 main: {
-  rax = &buf
+  rax = &buffer
   [rax]:u8 = 72
   [rax + 1]:u8 = 105
   [rax + 2]:u8 = 10
 
-  stack text:str = slice(&buf, 3)
+  stack text:str = slice(&buffer, 3)
   linux.print text
   linux.exit 0
 }
