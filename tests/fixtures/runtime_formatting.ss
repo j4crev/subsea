@@ -1,8 +1,8 @@
-let mut callback:ptr = addr main
+mem callback:ptr = addr main
 
 main: {
-  let mut signed:i64 = -7
-  let mut unsigned:u64 = 7
+  stack signed:i64 = -7
+  stack unsigned:u64 = 7
 
   rax = -42
   rbx = -1
@@ -11,7 +11,7 @@ main: {
 
   linux.print "inferred signed={}\n", signed
   linux.print "inferred unsigned={}\n", unsigned
-  linux.print "inferred ptr={}\n", callback
+  linux.print "inferred ptr={}\n", [callback]
   linux.print "signed={i64}\n", rax
   linux.print "unsigned={u64}\n", rbx
   linux.print "hex={x}\n", rcx

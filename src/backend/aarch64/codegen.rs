@@ -9,7 +9,7 @@ use super::asm;
 #[derive(Clone, Copy)]
 enum StackSlotKind {
     Scalar(crate::ast::MemoryWidth),
-    Buffer(usize),
+    Buffer,
     String,
 }
 
@@ -93,10 +93,18 @@ pub(crate) fn emit_for_target_with_entry_and_origins(
                 "sub sp, sp, #{frame_size}\n  stp x29, x30, [sp]\n  mov x29, sp\n  stp x19, x20, [sp, #16]\n  str x21, [sp, #32]"
             ),
         );
+        emit_stack_buffer_initializers(
+            &mut asm,
+            &label.stack,
+            &slots,
+            &label.name,
+            &label.instructions,
+            &mut annotations,
+            origins,
+        );
         for (index, instruction) in label.instructions.iter().enumerate() {
-            annotations.source_instruction(&asm, "//", origins, &label.name, index);
-            if matches!(instruction, ir::Instruction::StackBuffer { .. }) {
-                annotations.generated(&asm, "// compiler-generated: stack buffer initialization");
+            if !matches!(instruction, ir::Instruction::StackBuffer { .. }) {
+                annotations.source_instruction(&asm, "//", origins, &label.name, index);
             }
             let instruction = remap_instruction_symbols(instruction, &labels);
             emit_instruction(
@@ -127,6 +135,37 @@ pub(crate) fn emit_for_target_with_entry_and_origins(
 
     annotations.apply(&mut asm);
     Ok(asm)
+}
+
+fn emit_stack_buffer_initializers(
+    asm: &mut String,
+    layout: &ir::StackLayout,
+    slots: &HashMap<String, usize>,
+    label_name: &str,
+    instructions: &[ir::Instruction],
+    annotations: &mut AnnotationCollector,
+    origins: &ProgramOrigins,
+) {
+    for slot in &layout.slots {
+        let ir::StackSlot::Buffer { name, count } = slot else {
+            continue;
+        };
+        let offset = slots[name];
+        if let Some(index) = instructions.iter().position(|instruction| {
+            matches!(instruction, ir::Instruction::StackBuffer { name: instruction_name, .. } if instruction_name == name)
+        }) {
+            annotations.source_instruction(asm, "//", origins, label_name, index);
+        }
+        annotations.generated(asm, "// compiler-generated: stack buffer initialization");
+        let loop_label = format!(".L.__subsea.stack_buffer_zero_{}", asm.len());
+        asm::mov(asm, "x16", format_args!("#{offset}"));
+        asm::instruction(asm, "add x16, x29, x16");
+        asm::mov(asm, "x17", format_args!("#{count}"));
+        asm::label(asm, &loop_label);
+        asm::store(asm, "strb", "wzr", "[x16]");
+        asm::instruction(asm, "add x16, x16, #1\n  subs x17, x17, #1");
+        asm::branch(asm, "b.ne", &loop_label);
+    }
 }
 
 fn emit_data(
@@ -188,33 +227,22 @@ fn emit_data(
                 asm::label(asm, name);
                 asm::directive(asm, format_args!(".zero {}", width_size(*width) * count));
             }
-            ir::MemoryDeclaration::Scalar {
-                name,
-                mutable,
-                width,
-                value,
-            } => {
-                emit_initialized_memory_section(asm, *mutable);
+            ir::MemoryDeclaration::Scalar { name, width, value } => {
+                asm::section(asm, "data");
                 asm::label(asm, name);
                 asm::directive(asm, format_args!("{} {value}", data_directive(*width)?));
             }
-            ir::MemoryDeclaration::FloatScalar {
-                name,
-                mutable,
-                width,
-                value,
-            } => {
-                emit_initialized_memory_section(asm, *mutable);
+            ir::MemoryDeclaration::FloatScalar { name, width, value } => {
+                asm::section(asm, "data");
                 asm::label(asm, name);
                 asm::directive(asm, format_args!("{} {value}", data_directive(*width)?));
             }
             ir::MemoryDeclaration::Array {
                 name,
-                mutable,
                 width,
                 values,
             } => {
-                emit_initialized_memory_section(asm, *mutable);
+                asm::section(asm, "data");
                 asm::label(asm, name);
                 for value in values {
                     emit_memory_value(asm, *width, value, program, entry_symbol)?;
@@ -222,12 +250,11 @@ fn emit_data(
             }
             ir::MemoryDeclaration::Repeat {
                 name,
-                mutable,
                 width,
                 count,
                 value,
             } => {
-                emit_initialized_memory_section(asm, *mutable);
+                asm::section(asm, "data");
                 asm::label(asm, name);
                 for _ in 0..*count {
                     emit_memory_value(asm, *width, value, program, entry_symbol)?;
@@ -236,14 +263,6 @@ fn emit_data(
         }
     }
     Ok(())
-}
-
-fn emit_initialized_memory_section(asm: &mut String, mutable: bool) {
-    if mutable {
-        asm::section(asm, "data");
-    } else {
-        asm::section(asm, "rodata");
-    }
 }
 
 fn emit_memory_value(
@@ -318,8 +337,7 @@ fn remap_instruction_symbols(
             }
         }
         ir::Instruction::Stack { value, .. } => remap_operand_symbols(value, labels),
-        ir::Instruction::StackString { value, .. }
-        | ir::Instruction::StackStringAssign { value, .. } => {
+        ir::Instruction::StackString { value, .. } => {
             if let ir::StringInitializer::Slice { ptr, len } = value {
                 remap_operand_symbols(ptr, labels);
                 remap_operand_symbols(len, labels);
@@ -638,13 +656,8 @@ fn emit_instruction(
             )
         }
         ir::Instruction::Const { .. } => Ok(()),
-        ir::Instruction::StackBuffer { name, .. } => {
-            emit_stack_buffer_initializer(asm, name, slots, slot_kinds)
-        }
+        ir::Instruction::StackBuffer { .. } => Ok(()),
         ir::Instruction::StackString { name, value } => emit_stack_string(asm, name, value, slots),
-        ir::Instruction::StackStringAssign { name, value } => {
-            emit_stack_string(asm, name, value, slots)
-        }
         ir::Instruction::Push { src } => {
             validate_stack_value(src, slots, slot_kinds, "push")?;
             emit_value(asm, "x16", src, slots)?;
@@ -683,30 +696,6 @@ fn emit_instruction(
             Ok(())
         }
     }
-}
-
-fn emit_stack_buffer_initializer(
-    asm: &mut String,
-    name: &str,
-    slots: &HashMap<String, usize>,
-    slot_kinds: &HashMap<String, StackSlotKind>,
-) -> Result<(), String> {
-    let Some(offset) = slots.get(name) else {
-        return Err(format!("Unknown stack buffer {name:?}"));
-    };
-    let Some(StackSlotKind::Buffer(count)) = slot_kinds.get(name) else {
-        return Err(format!("Binding {name:?} is not a stack buffer"));
-    };
-
-    let loop_label = format!(".L.__subsea.stack_buffer_zero_{}", asm.len());
-    asm::mov(asm, "x16", format_args!("#{offset}"));
-    asm::instruction(asm, "add x16, x29, x16");
-    asm::mov(asm, "x17", format_args!("#{count}"));
-    asm::label(asm, &loop_label);
-    asm::store(asm, "strb", "wzr", "[x16]");
-    asm::instruction(asm, "add x16, x16, #1\n  subs x17, x17, #1");
-    asm::branch(asm, "b.ne", &loop_label);
-    Ok(())
 }
 
 fn validate_stack_value(
@@ -813,7 +802,7 @@ fn emit_runtime_operation(
                                     slots,
                                     slot_kinds,
                                 )?,
-                                Some(StackSlotKind::Buffer(_)) => {
+                                Some(StackSlotKind::Buffer) => {
                                     return Err(format!(
                                         "Stack byte buffer {name:?} cannot be printed as a string"
                                     ));
@@ -2694,7 +2683,7 @@ fn stack_slot_kinds(layout: &ir::StackLayout) -> HashMap<String, StackSlotKind> 
         .iter()
         .map(|slot| match slot {
             ir::StackSlot::Scalar { name, width } => (name.clone(), StackSlotKind::Scalar(*width)),
-            ir::StackSlot::Buffer { name, count } => (name.clone(), StackSlotKind::Buffer(*count)),
+            ir::StackSlot::Buffer { name, .. } => (name.clone(), StackSlotKind::Buffer),
             ir::StackSlot::String { name } => (name.clone(), StackSlotKind::String),
         })
         .collect()

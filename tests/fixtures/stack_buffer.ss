@@ -1,8 +1,8 @@
 main: {
-  buf buffer:u8(16)
+  stack buffer:u8(16)
   [buffer] = "Hello"
 
-  let message:str = slice(&buffer, 5)
+  stack message:str = slice(&buffer, 5)
   linux.print message
   linux.print "\n"
 

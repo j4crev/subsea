@@ -1,5 +1,5 @@
-export let mut shared:u64 = 42
-let mut hidden:u64 = 7
+export mem shared:u64 = 42
+mem hidden:u64 = 7
 
 export data metadata section ".metadata" {
   u64 1

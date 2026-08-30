@@ -561,7 +561,6 @@ fn contracted_calls_use_callee_contract_effects() {
                 instructions: vec![
                     Instruction::Stack {
                         name: s("align"),
-                        mutable: true,
                         width: MemoryWidth::U64,
                         value: Operand::Immediate(0),
                     },
@@ -936,7 +935,6 @@ fn emits_aarch64_public_stack_string_runtime_print() {
     let asm = emit_aarch64_source(vec![
         Instruction::StackString {
             name: s("message"),
-            mutable: true,
             value: StringInitializer::Literal(s("hello")),
         },
         Instruction::Print {
@@ -1104,13 +1102,11 @@ fn infers_stack_integer_print_formats() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("signed"),
-            mutable: true,
             width: MemoryWidth::I64,
             value: Operand::Immediate(-1),
         },
         Instruction::Stack {
             name: s("unsigned"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(1),
         },
@@ -1137,7 +1133,6 @@ fn infers_pointer_memory_print_format() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("address"),
-            mutable: true,
             width: MemoryWidth::Ptr,
             value: 42,
         }],
@@ -1248,7 +1243,6 @@ fn emits_stack_frame_and_stack_assignment() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("count"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(8),
         },
@@ -1276,33 +1270,10 @@ fn emits_stack_frame_and_stack_assignment() {
 }
 
 #[test]
-fn emits_stack_buffer_initialization_at_declaration() {
-    let program = main_program(vec![
-        Instruction::Assign {
-            dst: AssignmentTarget::Operand(reg("rax")),
-            value: AssignmentValue::Operand(Operand::Immediate(7)),
-        },
-        Instruction::StackBuffer {
-            name: s("buffer"),
-            count: 16,
-        },
-    ]);
-
-    let asm = emit_x86_64_linux_asm(&program).unwrap();
-    let prologue = asm.find("sub rsp, 16\n").unwrap();
-    let assignment = asm.find("  mov rax, 7\n").unwrap();
-    let zeroing = asm.find("  rep stosb\n").unwrap();
-
-    assert!(prologue < assignment);
-    assert!(assignment < zeroing);
-}
-
-#[test]
 fn emits_stack_string_literal_print() {
     let program = main_program(vec![
         Instruction::StackString {
             name: s("message"),
-            mutable: true,
             value: StringInitializer::Literal(s("hello")),
         },
         Instruction::Print {
@@ -1343,7 +1314,6 @@ fn emits_stack_string_slice_print() {
             instructions: vec![
                 Instruction::StackString {
                     name: s("input"),
-                    mutable: true,
                     value: StringInitializer::Slice {
                         ptr: ptr("buf"),
                         len: reg("rax"),
@@ -1369,91 +1339,10 @@ fn emits_stack_string_slice_print() {
 }
 
 #[test]
-fn emits_stack_string_slice_rebinding() {
-    let program = Program {
-        imports: Vec::new(),
-        exports: Vec::new(),
-        entry: s("main"),
-        data: Vec::new(),
-        memory: Vec::new(),
-        labels: vec![Label {
-            external: false,
-            contract: None,
-            name: s("main"),
-            instructions: vec![
-                Instruction::StackBuffer {
-                    name: s("buffer"),
-                    count: 16,
-                },
-                Instruction::StackString {
-                    name: s("input"),
-                    mutable: true,
-                    value: StringInitializer::Slice {
-                        ptr: reg("rax"),
-                        len: Operand::Immediate(0),
-                    },
-                },
-                Instruction::StackStringAssign {
-                    name: s("input"),
-                    value: StringInitializer::Slice {
-                        ptr: Operand::AddressOf(addr_ident("buffer")),
-                        len: Operand::Immediate(4),
-                    },
-                },
-                Instruction::Exit { code: 0 },
-            ],
-        }],
-    };
-
-    let asm = emit_x86_64_linux_asm(&program).unwrap();
-    let initial_len = asm.find("  mov qword ptr [rbp - 32], 0\n").unwrap();
-    let rebind_ptr = asm.find("  lea r10, [rbp - 16]\n").unwrap();
-    let rebind_len = asm.find("  mov qword ptr [rbp - 32], 4\n").unwrap();
-
-    assert!(initial_len < rebind_ptr);
-    assert!(rebind_ptr < rebind_len);
-}
-
-#[test]
-fn emits_stack_string_literal_rebinding() {
-    let program = main_program(vec![
-        Instruction::StackString {
-            name: s("input"),
-            mutable: true,
-            value: StringInitializer::Literal(s("before")),
-        },
-        Instruction::StackStringAssign {
-            name: s("input"),
-            value: StringInitializer::Literal(s("after")),
-        },
-        Instruction::Exit { code: 0 },
-    ]);
-
-    let asm = emit_x86_64_linux_asm(&program).unwrap();
-    let initial_literal = asm
-        .find(".Lstr_main_input:\n  .byte 98, 101, 102, 111, 114, 101\n")
-        .unwrap();
-    let rebind_literal = asm
-        .find(".Lstr_main_input_rebind_1:\n  .byte 97, 102, 116, 101, 114\n")
-        .unwrap();
-    let initial_ptr = asm.find("  lea r10, [rip + .Lstr_main_input]\n").unwrap();
-    let rebind_ptr = asm
-        .find("  lea r10, [rip + .Lstr_main_input_rebind_1]\n")
-        .unwrap();
-    let rebind_len = asm.find("  mov qword ptr [rbp - 16], 5\n").unwrap();
-
-    assert!(initial_literal < rebind_literal);
-    assert!(rebind_literal < initial_ptr);
-    assert!(initial_ptr < rebind_ptr);
-    assert!(rebind_ptr < rebind_len);
-}
-
-#[test]
 fn emits_stack_string_property_loads() {
     let program = main_program(vec![
         Instruction::StackString {
             name: s("message"),
-            mutable: true,
             value: StringInitializer::Literal(s("hello")),
         },
         Instruction::Assign {
@@ -1515,7 +1404,6 @@ fn rejects_stack_string_property_as_destination() {
     let program = main_program(vec![
         Instruction::StackString {
             name: s("message"),
-            mutable: true,
             value: StringInitializer::Literal(s("hello")),
         },
         Instruction::Pop {
@@ -1762,7 +1650,6 @@ fn emits_stack_cleanup_before_ret() {
         instructions: vec![
             Instruction::Stack {
                 name: s("value"),
-                mutable: true,
                 width: MemoryWidth::U64,
                 value: Operand::Immediate(1),
             },
@@ -1780,7 +1667,6 @@ fn rejects_cross_label_jump_from_stack_label() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("value"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(1),
         },
@@ -2660,7 +2546,6 @@ fn rejects_pair_arithmetic_rbp_use_in_stack_label() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("value"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(0),
         },
@@ -2849,7 +2734,6 @@ fn zero_extends_narrow_power_memory_exponent() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("exp"),
-            mutable: true,
             width: MemoryWidth::U8,
             value: 3,
         }],
@@ -3588,7 +3472,6 @@ fn allows_stack_label_to_end_with_explicit_exit_syscall() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("value"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(1),
         },
@@ -3613,7 +3496,6 @@ fn allows_stack_label_to_end_with_exit_syscall_after_extra_setup() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("value"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(1),
         },
@@ -3676,7 +3558,6 @@ fn emits_memory_scalars_and_buffers() {
         memory: vec![
             MemoryDeclaration::Scalar {
                 name: s("count"),
-                mutable: true,
                 width: MemoryWidth::U16,
                 value: 3,
             },
@@ -3701,43 +3582,6 @@ fn emits_memory_scalars_and_buffers() {
 }
 
 #[test]
-fn emits_immutable_top_level_memory_in_rodata() {
-    let program = Program {
-        imports: Vec::new(),
-        exports: Vec::new(),
-        entry: s("main"),
-        data: Vec::new(),
-        memory: vec![
-            MemoryDeclaration::Scalar {
-                name: s("readonly"),
-                mutable: false,
-                width: MemoryWidth::U64,
-                value: 3,
-            },
-            MemoryDeclaration::Scalar {
-                name: s("writable"),
-                mutable: true,
-                width: MemoryWidth::U64,
-                value: 4,
-            },
-        ],
-        labels: vec![Label {
-            external: false,
-            contract: None,
-            name: s("main"),
-            instructions: vec![Instruction::Exit { code: 0 }],
-        }],
-    };
-
-    let asm = emit_x86_64_linux_asm(&program).unwrap();
-    let readonly_section = asm.find(".section .rodata\nreadonly:").unwrap();
-    let writable_section = asm.find(".section .data\nwritable:").unwrap();
-
-    assert!(readonly_section < writable_section);
-    assert_assembles(&asm);
-}
-
-#[test]
 fn emits_initialized_memory_arrays_strings_repeats_and_addresses() {
     let program = Program {
         imports: Vec::new(),
@@ -3747,7 +3591,6 @@ fn emits_initialized_memory_arrays_strings_repeats_and_addresses() {
         memory: vec![
             MemoryDeclaration::Array {
                 name: s("values"),
-                mutable: true,
                 width: MemoryWidth::U16,
                 values: vec![
                     MemoryValue::Integer(1),
@@ -3757,20 +3600,17 @@ fn emits_initialized_memory_arrays_strings_repeats_and_addresses() {
             },
             MemoryDeclaration::Array {
                 name: s("message"),
-                mutable: true,
                 width: MemoryWidth::U8,
                 values: vec![MemoryValue::Integer(104), MemoryValue::Integer(105)],
             },
             MemoryDeclaration::Repeat {
                 name: s("fill"),
-                mutable: true,
                 width: MemoryWidth::U8,
                 count: 4,
                 value: MemoryValue::Integer(255),
             },
             MemoryDeclaration::Array {
                 name: s("callbacks"),
-                mutable: true,
                 width: MemoryWidth::Ptr,
                 values: vec![
                     MemoryValue::Addr { target: s("main") },
@@ -3815,13 +3655,11 @@ fn emits_float_memory_scalars() {
         memory: vec![
             MemoryDeclaration::FloatScalar {
                 name: s("single"),
-                mutable: true,
                 width: MemoryWidth::F32,
                 value: s("1.5"),
             },
             MemoryDeclaration::FloatScalar {
                 name: s("double"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("-2.25"),
             },
@@ -3851,13 +3689,11 @@ fn emits_xmm_float_loads_and_stores() {
         memory: vec![
             MemoryDeclaration::FloatScalar {
                 name: s("single"),
-                mutable: true,
                 width: MemoryWidth::F32,
                 value: s("1.5"),
             },
             MemoryDeclaration::FloatScalar {
                 name: s("double"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("2.25"),
             },
@@ -4115,7 +3951,6 @@ fn emits_unsigned_narrow_integer_to_float_casts() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("count"),
-            mutable: true,
             width: MemoryWidth::U32,
             value: 4_000_000_000,
         }],
@@ -4152,7 +3987,6 @@ fn emits_unsigned_u64_integer_to_float_casts() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("count"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: 9_000_000_000,
         }],
@@ -4189,7 +4023,6 @@ fn emits_float_memory_to_integer_casts() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::FloatScalar {
             name: s("ratio"),
-            mutable: true,
             width: MemoryWidth::F64,
             value: s("1.5"),
         }],
@@ -4235,7 +4068,6 @@ fn emits_unsigned_narrow_float_to_integer_casts() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::FloatScalar {
             name: s("ratio"),
-            mutable: true,
             width: MemoryWidth::F64,
             value: s("4294967295.0"),
         }],
@@ -4272,7 +4104,6 @@ fn emits_unsigned_u64_float_to_integer_casts() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::FloatScalar {
             name: s("ratio"),
-            mutable: true,
             width: MemoryWidth::F64,
             value: s("9223372036854775808.0"),
         }],
@@ -4476,7 +4307,6 @@ fn emits_integer_min_max_to_memory() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("result"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: 0,
         }],
@@ -4516,19 +4346,16 @@ fn emits_float_intrinsics_to_memory_with_xmm15() {
         memory: vec![
             MemoryDeclaration::FloatScalar {
                 name: s("input"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("2.5"),
             },
             MemoryDeclaration::FloatScalar {
                 name: s("other"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("3.5"),
             },
             MemoryDeclaration::FloatScalar {
                 name: s("result"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("0.0"),
             },
@@ -4643,7 +4470,6 @@ fn emits_integer_sqrt_to_memory() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("result"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: 0,
         }],
@@ -4687,7 +4513,6 @@ fn emits_integer_sqrt_to_stack_memory() {
             instructions: vec![
                 Instruction::Stack {
                     name: s("result"),
-                    mutable: true,
                     width: MemoryWidth::U32,
                     value: Operand::Immediate(0),
                 },
@@ -4749,7 +4574,6 @@ fn preserves_memory_sqrt_source_before_storing_result() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::Scalar {
             name: s("result"),
-            mutable: true,
             width: MemoryWidth::U64,
             value: 81,
         }],
@@ -4871,13 +4695,11 @@ fn emits_xmm_float_memory_arithmetic() {
         memory: vec![
             MemoryDeclaration::FloatScalar {
                 name: s("single"),
-                mutable: true,
                 width: MemoryWidth::F32,
                 value: s("1.5"),
             },
             MemoryDeclaration::FloatScalar {
                 name: s("double"),
-                mutable: true,
                 width: MemoryWidth::F64,
                 value: s("2.25"),
             },
@@ -4992,7 +4814,6 @@ fn infers_plain_float_arithmetic_width_from_memory() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::FloatScalar {
             name: s("ratio"),
-            mutable: true,
             width: MemoryWidth::F32,
             value: s("1.5"),
         }],
@@ -5044,7 +4865,6 @@ fn emits_stack_float_load_store_and_initializer() {
     let program = main_program(vec![
         Instruction::Stack {
             name: s("ratio"),
-            mutable: true,
             width: MemoryWidth::F64,
             value: float("1.5"),
         },
@@ -5132,7 +4952,6 @@ fn infers_plain_float_comparison_width_from_memory() {
         data: Vec::new(),
         memory: vec![MemoryDeclaration::FloatScalar {
             name: s("limit"),
-            mutable: true,
             width: MemoryWidth::F32,
             value: s("1.5"),
         }],

@@ -346,14 +346,42 @@ fn emit_ir_x86_64_asm_impl(
         if stack.has_slots() {
             annotations.generated(&asm, "# compiler-generated: function prologue");
             emit_frame_prologue(&mut asm, &stack, target.spec());
+            emit_ir_stack_buffer_initializers(
+                &mut asm,
+                &stack,
+                &label.instructions,
+                &label.name,
+                &mut annotations,
+                origins,
+            );
+            emit_ir_stack_initializers(
+                &mut asm,
+                &label.instructions,
+                &strings,
+                &label.name,
+                &stack,
+                &mut annotations,
+                origins,
+            )?;
         }
 
         let mut runtime_print_index = 0;
         let mut conditional_jump_index = 0;
 
         for (instruction_index, instruction) in label.instructions.iter().enumerate() {
-            if let Some(origins) = origins {
-                annotations.source_instruction(&asm, "#", origins, &label.name, instruction_index);
+            if !matches!(
+                instruction,
+                ir::Instruction::Stack { .. } | ir::Instruction::StackBuffer { .. }
+            ) {
+                if let Some(origins) = origins {
+                    annotations.source_instruction(
+                        &asm,
+                        "#",
+                        origins,
+                        &label.name,
+                        instruction_index,
+                    );
+                }
             }
             let result: Result<(), BackendError> = (|| {
                 match instruction {
@@ -456,45 +484,10 @@ fn emit_ir_x86_64_asm_impl(
                     ir::Instruction::Nop => {
                         asm::nop(&mut asm);
                     }
-                    ir::Instruction::Const { .. } => {}
-                    ir::Instruction::Stack { name, width, value } => {
-                        if width.is_float() {
-                            emit_ir_stack_float_initializer(
-                                &mut asm,
-                                name,
-                                *width,
-                                value,
-                                &strings,
-                                &label.name,
-                                &stack,
-                            )?;
-                        } else {
-                            emit_ir_copy_instruction(
-                                &mut asm,
-                                value,
-                                &ir::Operand::Name(name.clone()),
-                                &strings,
-                                &label.name,
-                                &stack,
-                            )?;
-                        }
-                    }
-                    ir::Instruction::StackBuffer { name, .. } => {
-                        annotations
-                            .generated(&asm, "# compiler-generated: stack buffer initialization");
-                        emit_ir_stack_buffer_initializer(&mut asm, name, &stack)?;
-                    }
+                    ir::Instruction::Const { .. }
+                    | ir::Instruction::Stack { .. }
+                    | ir::Instruction::StackBuffer { .. } => {}
                     ir::Instruction::StackString { name, value } => {
-                        emit_ir_stack_string_initializer(
-                            &mut asm,
-                            name,
-                            value,
-                            &strings,
-                            &label.name,
-                            &stack,
-                        )?;
-                    }
-                    ir::Instruction::StackStringAssign { name, value } => {
                         emit_ir_stack_string_initializer(
                             &mut asm,
                             name,
@@ -577,31 +570,74 @@ fn emit_ir_x86_64_asm_impl(
     Ok(asm)
 }
 
-fn emit_ir_stack_buffer_initializer(
+fn emit_ir_stack_buffer_initializers(
     asm: &mut String,
-    name: &str,
     stack: &StackFrame,
-) -> Result<(), String> {
-    let Some(StackSlot::Buffer { offset, count }) = stack.slots.get(name) else {
-        return Err(format!("Unknown stack buffer {name:?}"));
-    };
+    instructions: &[ir::Instruction],
+    label_name: &str,
+    annotations: &mut AnnotationCollector,
+    origins: Option<&ProgramOrigins>,
+) {
+    for (name, slot) in &stack.slots {
+        if let StackSlot::Buffer { offset, count } = slot {
+            if let Some(index) = instructions.iter().position(|instruction| {
+                matches!(instruction, ir::Instruction::StackBuffer { name: instruction_name, .. } if instruction_name == name)
+            }) {
+                if let Some(origins) = origins {
+                    annotations.source_instruction(asm, "#", origins, label_name, index);
+                }
+            }
+            annotations.generated(asm, "# compiler-generated: stack buffer initialization");
+            asm::push(asm, asm::Operand::Register(String::from("rdi")));
+            asm::push(asm, asm::Operand::Register(String::from("rcx")));
+            asm::instruction(asm, "xor eax, eax");
+            asm::lea(
+                asm,
+                asm::Operand::Register(String::from("rdi")),
+                format!("[rbp - {offset}]"),
+            );
+            asm::mov(
+                asm,
+                asm::Operand::Register(String::from("rcx")),
+                asm::Operand::Immediate(*count as i128),
+            );
+            asm::instruction(asm, "rep stosb");
+            asm::pop(asm, asm::Operand::Register(String::from("rcx")));
+            asm::pop(asm, asm::Operand::Register(String::from("rdi")));
+        }
+    }
+}
 
-    asm::push(asm, asm::Operand::Register(String::from("rdi")));
-    asm::push(asm, asm::Operand::Register(String::from("rcx")));
-    asm::instruction(asm, "xor eax, eax");
-    asm::lea(
-        asm,
-        asm::Operand::Register(String::from("rdi")),
-        format!("[rbp - {offset}]"),
-    );
-    asm::mov(
-        asm,
-        asm::Operand::Register(String::from("rcx")),
-        asm::Operand::Immediate(*count as i128),
-    );
-    asm::instruction(asm, "rep stosb");
-    asm::pop(asm, asm::Operand::Register(String::from("rcx")));
-    asm::pop(asm, asm::Operand::Register(String::from("rdi")));
+fn emit_ir_stack_initializers(
+    asm: &mut String,
+    instructions: &[ir::Instruction],
+    strings: &StringTable,
+    label_name: &str,
+    stack: &StackFrame,
+    annotations: &mut AnnotationCollector,
+    origins: Option<&ProgramOrigins>,
+) -> Result<(), String> {
+    for (index, instruction) in instructions.iter().enumerate() {
+        if let ir::Instruction::Stack { name, width, value } = instruction {
+            if let Some(origins) = origins {
+                annotations.source_instruction(asm, "#", origins, label_name, index);
+            }
+            if width.is_float() {
+                emit_ir_stack_float_initializer(
+                    asm, name, *width, value, strings, label_name, stack,
+                )?;
+            } else {
+                emit_ir_copy_instruction(
+                    asm,
+                    value,
+                    &ir::Operand::Name(name.clone()),
+                    strings,
+                    label_name,
+                    stack,
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -617,15 +653,10 @@ fn emit_ir_stack_string_initializer(
         .ok_or_else(|| format!("Unknown string stack variable {name:?}"))?;
 
     match value {
-        ir::StringInitializer::Literal(value) => {
+        ir::StringInitializer::Literal(_) => {
             let string = strings
-                .stack_string_literals
-                .get(&(label_name.to_string(), name.to_string(), value.clone()))
-                .or_else(|| {
-                    strings
-                        .stack_strings
-                        .get(&(label_name.to_string(), name.to_string()))
-                })
+                .stack_strings
+                .get(&(label_name.to_string(), name.to_string()))
                 .ok_or_else(|| format!("Unknown string literal for stack variable {name:?}"))?;
             emit_stack_string_address(asm, &string.asm_label, ptr_offset);
             asm::mov(
@@ -1466,6 +1497,8 @@ fn emit_data(
         return;
     }
 
+    asm::section(asm, "data");
+
     for declaration in memory {
         if let Some(origins) = origins {
             annotations.source_declaration(asm, "#", origins, memory_name(declaration));
@@ -1484,44 +1517,28 @@ fn emit_data(
                     origins,
                 )
             }
-            ir::MemoryDeclaration::Scalar {
-                name,
-                mutable,
-                width,
-                value,
-            } => {
-                emit_initialized_memory_section(asm, *mutable);
+            ir::MemoryDeclaration::Scalar { name, width, value } => {
                 asm::label(asm, name);
                 asm::scalar(asm, width.directive(), format_data_scalar(*width, *value));
             }
-            ir::MemoryDeclaration::FloatScalar {
-                name,
-                mutable,
-                width,
-                value,
-            } => {
-                emit_initialized_memory_section(asm, *mutable);
+            ir::MemoryDeclaration::FloatScalar { name, width, value } => {
                 asm::label(asm, name);
                 asm::scalar(asm, width.directive(), value);
             }
             ir::MemoryDeclaration::Array {
                 name,
-                mutable,
                 width,
                 values,
             } => {
-                emit_initialized_memory_section(asm, *mutable);
                 asm::label(asm, name);
                 emit_memory_values(asm, *width, values, labels);
             }
             ir::MemoryDeclaration::Repeat {
                 name,
-                mutable,
                 width,
                 count,
                 value,
             } => {
-                emit_initialized_memory_section(asm, *mutable);
                 asm::label(asm, name);
                 for _ in 0..*count {
                     emit_memory_value(asm, *width, value, labels);
@@ -1532,14 +1549,6 @@ fn emit_data(
     }
 
     asm.push('\n');
-}
-
-fn emit_initialized_memory_section(asm: &mut String, mutable: bool) {
-    if mutable {
-        asm::section(asm, "data");
-    } else {
-        asm::section(asm, "rodata");
-    }
 }
 
 fn emit_memory_values(

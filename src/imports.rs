@@ -1,6 +1,6 @@
 use crate::ast::{
     AddressTerm, ControlTarget, DataItem, ImportDeclaration, Instruction, MemoryDeclaration,
-    MemoryValue, Operand, PrintPart, Program,
+    MemoryValue, Operand, Program,
 };
 use crate::diagnostic::{ProgramOrigins, SourceMap};
 use crate::lexer::lex_with_spans;
@@ -403,21 +403,10 @@ fn rewrite_instruction_symbols(
         Instruction::Label { name } => {
             *name = rewrite_symbol_name(name, symbol_map);
         }
-        Instruction::Print { parts } => {
-            for part in parts {
-                rewrite_print_part_symbols(part, symbol_map);
-            }
-        }
         _ => {}
     }
 
     instruction.visit_operands_mut(|operand| rewrite_operand_symbols(operand, symbol_map));
-}
-
-fn rewrite_print_part_symbols(part: &mut PrintPart, symbol_map: &HashMap<String, String>) {
-    if let PrintPart::Binding(name) = part {
-        *name = rewrite_symbol_name(name, symbol_map);
-    }
 }
 
 fn rewrite_operand_symbols(operand: &mut Operand, symbol_map: &HashMap<String, String>) {

@@ -34,7 +34,6 @@ pub(crate) struct StringTable {
     pub(crate) memory_widths: HashMap<String, MemoryWidth>,
     pub(crate) integers: HashMap<(String, String), IntegerBinding>,
     pub(crate) stack_strings: HashMap<(String, String), StringBinding>,
-    pub(crate) stack_string_literals: HashMap<(String, String, String), StringBinding>,
 }
 
 pub(crate) fn collect_ir_string_bindings(
@@ -48,9 +47,7 @@ pub(crate) fn collect_ir_string_bindings(
     let mut integers = HashMap::new();
     let mut literals = HashMap::new();
     let mut stack_strings = HashMap::new();
-    let mut stack_string_literals = HashMap::new();
     let mut literal_indexes = HashMap::new();
-    let mut stack_string_literal_indexes = HashMap::new();
     let memory_widths = program
         .memory
         .iter()
@@ -143,33 +140,7 @@ pub(crate) fn collect_ir_string_bindings(
                         value: value.clone(),
                     };
                     all.push(binding.clone());
-                    stack_strings.insert((label.name.clone(), name.clone()), binding.clone());
-                    stack_string_literals
-                        .entry((label.name.clone(), name.clone(), value.clone()))
-                        .or_insert(binding);
-                }
-                crate::ir::Instruction::StackStringAssign {
-                    name,
-                    value: crate::ir::StringInitializer::Literal(value),
-                } => {
-                    if stack_string_literals.contains_key(&(
-                        label.name.clone(),
-                        name.clone(),
-                        value.clone(),
-                    )) {
-                        continue;
-                    }
-                    let index = stack_string_literal_indexes
-                        .entry((label.name.clone(), name.clone()))
-                        .or_insert(0);
-                    *index += 1;
-                    let binding = StringBinding {
-                        asm_label: format!(".Lstr_{}_{}_rebind_{}", label.name, name, index),
-                        value: value.clone(),
-                    };
-                    all.push(binding.clone());
-                    stack_string_literals
-                        .insert((label.name.clone(), name.clone(), value.clone()), binding);
+                    stack_strings.insert((label.name.clone(), name.clone()), binding);
                 }
                 _ => {}
             }
@@ -192,7 +163,6 @@ pub(crate) fn collect_ir_string_bindings(
         memory_widths,
         integers,
         stack_strings,
-        stack_string_literals,
     })
 }
 

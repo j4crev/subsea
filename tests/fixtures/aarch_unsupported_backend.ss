@@ -1,5 +1,5 @@
 main: {
-  let message:str = "hello"
+  stack message:str = "hello"
   linux.print "float={}\n", 1.0
   linux.exit 0
 }
