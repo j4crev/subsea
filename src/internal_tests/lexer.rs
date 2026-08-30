@@ -211,6 +211,8 @@ fn lexes_float_comparison_operators() {
 fn lexes_storage_and_cleanup_keywords() {
     for (source, token) in [
         ("const", Token::Const),
+        ("let", Token::Let),
+        ("mut", Token::Mut),
         ("asm", Token::Asm),
         ("from", Token::From),
         ("hlt", Token::Ident(String::from("hlt"))),

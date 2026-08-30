@@ -1,11 +1,11 @@
-mem buf:u8(8)
+buf buf:u8(8)
 
 main: {
-  stack literal:str = "literal\n"
+  let literal:str = "literal\n"
 
   [buf]:u8 = 72
   [buf + 1]:u8 = 105
-  stack input:str = slice(&buf, 2)
+  let input:str = slice(&buf, 2)
 
   linux.print literal
   linux.print input

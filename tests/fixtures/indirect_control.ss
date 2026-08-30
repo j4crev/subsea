@@ -1,8 +1,8 @@
-mem callback:ptr = addr print_callback
-mem exits:ptr = [addr done_zero, addr done_one]
+let mut callback:ptr = addr print_callback
+buf exits:ptr = [addr done_zero, addr done_one]
 
 main: {
-  rax = [callback]
+  rax = callback
   call rax
 
   rax = 1

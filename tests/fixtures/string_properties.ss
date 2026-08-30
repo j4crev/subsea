@@ -1,5 +1,5 @@
 main: {
-  stack message:str = "props\n"
+  let message:str = "props\n"
 
   rax = 1
   rdi = 1

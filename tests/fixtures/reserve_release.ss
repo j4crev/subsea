@@ -4,7 +4,7 @@ main: {
 
   [rax] = "Hi\n"
 
-  stack message:str = slice(rax, 3)
+  let message:str = slice(rax, 3)
   linux.print message
 
   linux.release(rax, 4096)

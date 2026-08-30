@@ -108,7 +108,7 @@ const EXAMPLES: &[Example] = &[
     Example {
         path: "strings.ss",
         kind: ExampleKind::Native {
-            stdout: "literal const/view\nstack str over rodata\nglobal mem view\nGlobal mem view\nstack buffer view\nStack buffer view\nHeap view\n",
+            stdout: "literal const/view\nstack str over rodata\nglobal buffer view\nGlobal buffer view\nstack buffer view\nStack buffer view\nHeap view\n",
             status: 0,
         },
     },

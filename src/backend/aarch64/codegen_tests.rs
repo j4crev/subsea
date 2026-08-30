@@ -87,6 +87,79 @@ fn aarch64_freestanding_codegen_supports_custom_entry_symbols() {
 }
 
 #[test]
+fn aarch64_emits_immutable_top_level_memory_in_rodata() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: vec![
+            crate::ir::MemoryDeclaration::Scalar {
+                name: "readonly".to_owned(),
+                mutable: false,
+                width: crate::ast::MemoryWidth::U64,
+                value: 3,
+            },
+            crate::ir::MemoryDeclaration::Scalar {
+                name: "writable".to_owned(),
+                mutable: true,
+                width: crate::ast::MemoryWidth::U64,
+                value: 4,
+            },
+        ],
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout { slots: Vec::new() },
+            instructions: vec![crate::ir::Instruction::Nop],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+    let readonly_section = asm.find(".section .rodata\nreadonly:").unwrap();
+    let writable_section = asm.find(".section .data\nwritable:").unwrap();
+
+    assert!(readonly_section < writable_section);
+}
+
+#[test]
+fn aarch64_emits_stack_buffer_initialization_at_declaration() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout {
+                slots: vec![crate::ir::StackSlot::Buffer {
+                    name: "buffer".to_owned(),
+                    count: 16,
+                }],
+            },
+            instructions: vec![
+                crate::ir::Instruction::Assign {
+                    dst: crate::ir::Operand::TargetRegister("x0".to_owned()),
+                    value: crate::ir::Value::Operand(crate::ir::Operand::Immediate(7)),
+                },
+                crate::ir::Instruction::StackBuffer {
+                    name: "buffer".to_owned(),
+                    count: 16,
+                },
+            ],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+    let prologue = asm.find("sub sp, sp, #64\n").unwrap();
+    let assignment = asm.find("mov x0, #7\n").unwrap();
+    let zeroing = asm.find(".L.__subsea.stack_buffer_zero_").unwrap();
+
+    assert!(prologue < assignment);
+    assert!(assignment < zeroing);
+}
+
+#[test]
 fn aarch64_remaps_all_source_entry_symbol_references() {
     let program = crate::ir::Program {
         entry: "main".to_owned(),
@@ -103,6 +176,7 @@ fn aarch64_remaps_all_source_entry_symbol_references() {
         memory: vec![
             crate::ir::MemoryDeclaration::Array {
                 name: "entry_array".to_owned(),
+                mutable: true,
                 width: crate::ast::MemoryWidth::Ptr,
                 values: vec![crate::ir::MemoryValue::Address {
                     target: "main".to_owned(),
@@ -110,6 +184,7 @@ fn aarch64_remaps_all_source_entry_symbol_references() {
             },
             crate::ir::MemoryDeclaration::Repeat {
                 name: "entry_repeat".to_owned(),
+                mutable: true,
                 width: crate::ast::MemoryWidth::Ptr,
                 count: 1,
                 value: crate::ir::MemoryValue::Address {
@@ -840,6 +915,10 @@ fn aarch64_mixed_stack_layout_uses_variable_slot_sizes_without_overlap() {
                 ],
             },
             instructions: vec![
+                crate::ir::Instruction::StackBuffer {
+                    name: "bytes".to_owned(),
+                    count: 24,
+                },
                 crate::ir::Instruction::Stack {
                     name: "number".to_owned(),
                     width: crate::ast::MemoryWidth::U64,
@@ -1014,6 +1093,45 @@ fn aarch64_emits_stack_string_runtime_printing() {
     assert!(asm.contains("ldr x1, [x29, #48]"));
     assert!(asm.contains("ldr x2, [x29, #56]"));
     assert!(asm.contains("mov x8, #64"));
+}
+
+#[test]
+fn aarch64_emits_stack_string_literal_rebinding() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout {
+                slots: vec![crate::ir::StackSlot::String {
+                    name: "message".to_owned(),
+                }],
+            },
+            instructions: vec![
+                crate::ir::Instruction::StackString {
+                    name: "message".to_owned(),
+                    value: crate::ir::StringInitializer::Literal("before".to_owned()),
+                },
+                crate::ir::Instruction::StackStringAssign {
+                    name: "message".to_owned(),
+                    value: crate::ir::StringInitializer::Literal("after".to_owned()),
+                },
+                crate::ir::Instruction::Exit { code: 0 },
+            ],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+    let initial_literal = asm.find("  .byte 98, 101, 102, 111, 114, 101\n").unwrap();
+    let rebind_literal = asm.find("  .byte 97, 102, 116, 101, 114\n").unwrap();
+    let initial_len = asm.find("mov x16, #6\n").unwrap();
+    let rebind_len = asm.find("mov x16, #5\n").unwrap();
+
+    assert!(initial_literal < rebind_literal);
+    assert!(initial_len < rebind_len);
 }
 
 #[test]

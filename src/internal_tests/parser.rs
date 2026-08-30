@@ -381,7 +381,7 @@ fn parses_hex_literals_in_integer_contexts() {
         Token::Zero,
         tnum("0x10"),
         Token::RBrace,
-        Token::Mem,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -450,7 +450,7 @@ fn parses_hex_literals_in_integer_contexts() {
 #[test]
 fn parses_binary_literals_in_integer_contexts() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -523,7 +523,7 @@ fn rejects_string_binding_as_operand() {
 #[test]
 fn allows_string_binding_as_memory_assignment_source() {
     let mut tokens = vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -663,7 +663,8 @@ fn rejects_untyped_float_binding() {
 fn parses_stack_declaration() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u64"),
@@ -677,6 +678,7 @@ fn parses_stack_declaration() {
         program.labels[0].instructions,
         vec![Instruction::Stack {
             name: s("count"),
+            mutable: true,
             width: MemoryWidth::U64,
             value: Operand::Immediate(8),
         }]
@@ -687,7 +689,7 @@ fn parses_stack_declaration() {
 fn parses_stack_byte_buffer_declaration() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -711,7 +713,7 @@ fn parses_stack_byte_buffer_declaration() {
 fn rejects_non_byte_stack_buffer() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u16"),
@@ -722,7 +724,7 @@ fn rejects_non_byte_stack_buffer() {
 
     assert_eq!(
         parse(finish_label(tokens)).unwrap_err(),
-        "Stack buffer declarations require u8 element width"
+        "Function-level buf declarations require u8 element width"
     );
 }
 
@@ -730,7 +732,7 @@ fn rejects_non_byte_stack_buffer() {
 fn rejects_constant_stack_buffer_index_out_of_bounds() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -758,7 +760,7 @@ fn rejects_constant_stack_buffer_index_out_of_bounds() {
 fn rejects_constant_stack_buffer_access_that_exceeds_width() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        tid("buf"),
         tid("buffer"),
         Token::Colon,
         tid("u8"),
@@ -786,7 +788,7 @@ fn rejects_constant_stack_buffer_access_that_exceeds_width() {
 fn parses_stack_string_literal() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        Token::Let,
         tid("message"),
         Token::Colon,
         tid("str"),
@@ -800,16 +802,112 @@ fn parses_stack_string_literal() {
         program.labels[0].instructions,
         vec![Instruction::StackString {
             name: s("message"),
+            mutable: false,
             value: StringInitializer::Literal(s("hello")),
         }]
     );
 }
 
 #[test]
+fn rejects_assignment_to_immutable_let_binding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        Token::Let,
+        tid("count"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("8"),
+        tid("count"),
+        Token::Equals,
+        tnum("9"),
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Cannot assign to immutable binding \"count\" in label \"main\""
+    );
+}
+
+#[test]
+fn allows_assignment_to_mutable_let_binding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        Token::Let,
+        Token::Mut,
+        tid("count"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("8"),
+        tid("count"),
+        Token::Equals,
+        tnum("9"),
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
+fn rejects_use_before_local_declaration() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        treg("rax"),
+        Token::Equals,
+        tid("count"),
+        Token::Let,
+        Token::Mut,
+        tid("count"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("8"),
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Unknown symbol \"count\" in label \"main\""
+    );
+}
+
+#[test]
+fn allows_local_binding_to_shadow_top_level_label() {
+    let program = parse(vec![
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        Token::Let,
+        Token::Mut,
+        tid("helper"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("8"),
+        treg("rax"),
+        Token::Equals,
+        tid("helper"),
+        Token::RBrace,
+        tid("helper"),
+        Token::Colon,
+        Token::LBrace,
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
 fn parses_stack_string_slice() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        Token::Let,
         tid("input"),
         Token::Colon,
         tid("str"),
@@ -829,11 +927,177 @@ fn parses_stack_string_slice() {
         program.labels[0].instructions,
         vec![Instruction::StackString {
             name: s("input"),
+            mutable: false,
             value: StringInitializer::Slice {
                 ptr: ptr("buf"),
                 len: reg("rax"),
             },
         }]
+    );
+}
+
+#[test]
+fn parses_mutable_stack_string_slice_rebinding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        tid("buf"),
+        tid("buffer"),
+        Token::Colon,
+        tid("u8"),
+        Token::LParen,
+        tnum("16"),
+        Token::RParen,
+        Token::Let,
+        Token::Mut,
+        tid("input"),
+        Token::Colon,
+        tid("str"),
+        Token::Equals,
+        Token::Slice,
+        Token::LParen,
+        Token::Ampersand,
+        tid("buffer"),
+        Token::Comma,
+        tnum("0"),
+        Token::RParen,
+        tid("input"),
+        Token::Equals,
+        Token::Slice,
+        Token::LParen,
+        Token::Ampersand,
+        tid("buffer"),
+        Token::Comma,
+        tnum("4"),
+        Token::RParen,
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        program.labels[0].instructions[2],
+        Instruction::StackStringAssign {
+            name: s("input"),
+            value: StringInitializer::Slice {
+                ptr: ptr("buffer"),
+                len: Operand::Immediate(4),
+            },
+        }
+    );
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
+fn parses_mutable_stack_string_literal_rebinding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        Token::Let,
+        Token::Mut,
+        tid("input"),
+        Token::Colon,
+        tid("str"),
+        Token::Equals,
+        text("before"),
+        tid("input"),
+        Token::Equals,
+        text("after"),
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        program.labels[0].instructions[1],
+        Instruction::StackStringAssign {
+            name: s("input"),
+            value: StringInitializer::Literal(s("after")),
+        }
+    );
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
+fn rejects_immutable_stack_string_slice_rebinding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        tid("buf"),
+        tid("buffer"),
+        Token::Colon,
+        tid("u8"),
+        Token::LParen,
+        tnum("16"),
+        Token::RParen,
+        Token::Let,
+        tid("input"),
+        Token::Colon,
+        tid("str"),
+        Token::Equals,
+        Token::Slice,
+        Token::LParen,
+        Token::Ampersand,
+        tid("buffer"),
+        Token::Comma,
+        tnum("0"),
+        Token::RParen,
+        tid("input"),
+        Token::Equals,
+        Token::Slice,
+        Token::LParen,
+        Token::Ampersand,
+        tid("buffer"),
+        Token::Comma,
+        tnum("4"),
+        Token::RParen,
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Cannot assign to immutable string binding \"input\" in label \"main\""
+    );
+}
+
+#[test]
+fn rejects_immutable_stack_string_literal_rebinding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        Token::Let,
+        tid("input"),
+        Token::Colon,
+        tid("str"),
+        Token::Equals,
+        text("before"),
+        tid("input"),
+        Token::Equals,
+        text("after"),
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Cannot assign to immutable string binding \"input\" in label \"main\""
+    );
+}
+
+#[test]
+fn rejects_unknown_stack_string_slice_rebinding() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        tid("input"),
+        Token::Equals,
+        Token::Slice,
+        Token::LParen,
+        treg("rax"),
+        Token::Comma,
+        tnum("4"),
+        Token::RParen,
+    ]);
+
+    let program = parse(finish_label(tokens)).unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Unknown string binding \"input\" in label \"main\""
     );
 }
 
@@ -2150,9 +2414,52 @@ fn rejects_typed_integer_binding_out_of_range() {
 }
 
 #[test]
+fn rejects_removed_mem_declaration_syntax() {
+    let error = parse(vec![
+        Token::Mem,
+        tid("count"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("0"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        Token::RBrace,
+    ])
+    .unwrap_err();
+
+    assert_eq!(
+        error,
+        "`mem` declarations were removed; use `let mut` for scalar storage or `buf` for contiguous storage"
+    );
+}
+
+#[test]
+fn rejects_removed_stack_declaration_syntax() {
+    let mut tokens = empty_main_prefix();
+    tokens.extend([
+        Token::Stack,
+        tid("count"),
+        Token::Colon,
+        tid("u64"),
+        Token::Equals,
+        tnum("0"),
+    ]);
+
+    let error = parse(finish_label(tokens)).unwrap_err();
+
+    assert_eq!(
+        error,
+        "`stack` declarations were removed; use `let`, `let mut`, or `buf`"
+    );
+}
+
+#[test]
 fn parses_memory_scalar_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2169,6 +2476,7 @@ fn parses_memory_scalar_declaration() {
         program.memory[0],
         MemoryDeclaration::Scalar {
             name: s("count"),
+            mutable: true,
             width: MemoryWidth::U16,
             value: 3,
         }
@@ -2176,9 +2484,106 @@ fn parses_memory_scalar_declaration() {
 }
 
 #[test]
+fn rejects_assignment_to_immutable_top_level_let_binding() {
+    let program = parse(vec![
+        Token::Let,
+        tid("count"),
+        Token::Colon,
+        tid("u16"),
+        Token::Equals,
+        tnum("3"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        tid("count"),
+        Token::Equals,
+        tnum("4"),
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Cannot assign to immutable top-level binding \"count\" in label \"main\""
+    );
+}
+
+#[test]
+fn allows_assignment_to_mutable_top_level_let_binding() {
+    let program = parse(vec![
+        Token::Let,
+        Token::Mut,
+        tid("count"),
+        Token::Colon,
+        tid("u16"),
+        Token::Equals,
+        tnum("3"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        tid("count"),
+        Token::Equals,
+        tnum("4"),
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
+fn allows_bare_top_level_let_binding_as_operand() {
+    let program = parse(vec![
+        Token::Let,
+        tid("count"),
+        Token::Colon,
+        tid("u16"),
+        Token::Equals,
+        tnum("3"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        treg("ax"),
+        Token::Equals,
+        tid("count"),
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    validate_program_symbols(&program).unwrap();
+}
+
+#[test]
+fn rejects_bracket_dereference_of_top_level_scalar_let_binding() {
+    let program = parse(vec![
+        Token::Let,
+        tid("count"),
+        Token::Colon,
+        tid("u16"),
+        Token::Equals,
+        tnum("3"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        treg("ax"),
+        Token::Equals,
+        Token::LBracket,
+        tid("count"),
+        Token::RBracket,
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    assert_eq!(
+        validate_program_symbols(&program).unwrap_err(),
+        "Cannot dereference scalar binding \"count\" in label \"main\"; use count to load its value or &count for its address"
+    );
+}
+
+#[test]
 fn parses_memory_array_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("values"),
         Token::Colon,
         tid("u16"),
@@ -2201,6 +2606,7 @@ fn parses_memory_array_declaration() {
         program.memory[0],
         MemoryDeclaration::Array {
             name: s("values"),
+            mutable: true,
             width: MemoryWidth::U16,
             values: vec![
                 MemoryValue::Integer(1),
@@ -2212,9 +2618,78 @@ fn parses_memory_array_declaration() {
 }
 
 #[test]
+fn parses_top_level_const_array_declaration() {
+    let program = parse(vec![
+        Token::Const,
+        tid("lookup"),
+        Token::Colon,
+        tid("u8"),
+        Token::Equals,
+        Token::LBracket,
+        tnum("1"),
+        Token::Comma,
+        tnum("2"),
+        Token::Comma,
+        tnum("3"),
+        Token::RBracket,
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    assert_eq!(
+        program.memory[0],
+        MemoryDeclaration::Array {
+            name: s("lookup"),
+            mutable: false,
+            width: MemoryWidth::U8,
+            values: vec![
+                MemoryValue::Integer(1),
+                MemoryValue::Integer(2),
+                MemoryValue::Integer(3),
+            ],
+        }
+    );
+}
+
+#[test]
+fn parses_exported_top_level_const_string_declaration() {
+    let program = parse(vec![
+        Token::Export,
+        Token::Const,
+        tid("message"),
+        Token::Colon,
+        tid("u8"),
+        Token::Equals,
+        text("hi"),
+        tid("main"),
+        Token::Colon,
+        Token::LBrace,
+        Token::RBrace,
+    ])
+    .unwrap();
+
+    assert_eq!(program.exports, vec![s("message")]);
+    assert_eq!(
+        program.memory[0],
+        MemoryDeclaration::Array {
+            name: s("message"),
+            mutable: false,
+            width: MemoryWidth::U8,
+            values: vec![
+                MemoryValue::Integer(b'h' as i128),
+                MemoryValue::Integer(b'i' as i128)
+            ],
+        }
+    );
+}
+
+#[test]
 fn parses_memory_string_bytes_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("greeting"),
         Token::Colon,
         tid("u8"),
@@ -2231,6 +2706,7 @@ fn parses_memory_string_bytes_declaration() {
         program.memory[0],
         MemoryDeclaration::Array {
             name: s("greeting"),
+            mutable: true,
             width: MemoryWidth::U8,
             values: vec![
                 MemoryValue::Integer(b'h' as i128),
@@ -2244,7 +2720,7 @@ fn parses_memory_string_bytes_declaration() {
 #[test]
 fn parses_memory_repeat_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("fill"),
         Token::Colon,
         tid("u8"),
@@ -2266,6 +2742,7 @@ fn parses_memory_repeat_declaration() {
         program.memory[0],
         MemoryDeclaration::Repeat {
             name: s("fill"),
+            mutable: true,
             width: MemoryWidth::U8,
             count: 4,
             value: MemoryValue::Integer(255),
@@ -2276,7 +2753,7 @@ fn parses_memory_repeat_declaration() {
 #[test]
 fn parses_memory_pointer_address_array() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("table"),
         Token::Colon,
         tid("ptr"),
@@ -2303,6 +2780,7 @@ fn parses_memory_pointer_address_array() {
         program.memory[0],
         MemoryDeclaration::Array {
             name: s("table"),
+            mutable: true,
             width: MemoryWidth::Ptr,
             values: vec![
                 MemoryValue::Addr { target: s("main") },
@@ -2317,7 +2795,7 @@ fn parses_memory_pointer_address_array() {
 #[test]
 fn rejects_string_initializer_for_non_u8_memory() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("greeting"),
         Token::Colon,
         tid("u16"),
@@ -2330,13 +2808,14 @@ fn rejects_string_initializer_for_non_u8_memory() {
     ])
     .unwrap_err();
 
-    assert_eq!(error, "String memory initializers require u8 memory width");
+    assert_eq!(error, "String buffer initializers require u8 element width");
 }
 
 #[test]
 fn rejects_integer_initializer_for_ptr_memory() {
     let error = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2349,13 +2828,14 @@ fn rejects_integer_initializer_for_ptr_memory() {
     ])
     .unwrap_err();
 
-    assert_eq!(error, "ptr memory initializers require addr <symbol>");
+    assert_eq!(error, "ptr let initializers require addr <symbol>");
 }
 
 #[test]
 fn rejects_unknown_memory_address_target() {
     let program = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("callback"),
         Token::Colon,
         tid("ptr"),
@@ -2380,7 +2860,8 @@ fn rejects_unknown_memory_address_target() {
 #[test]
 fn parses_float_memory_scalar_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("ratio"),
         Token::Colon,
         tid("f32"),
@@ -2397,6 +2878,7 @@ fn parses_float_memory_scalar_declaration() {
         program.memory[0],
         MemoryDeclaration::FloatScalar {
             name: s("ratio"),
+            mutable: true,
             width: MemoryWidth::F32,
             value: s("1.5"),
         }
@@ -2423,7 +2905,8 @@ fn parses_float_literal_as_operand() {
 fn parses_stack_float_declaration() {
     let mut tokens = empty_main_prefix();
     tokens.extend([
-        Token::Stack,
+        Token::Let,
+        Token::Mut,
         tid("ratio"),
         Token::Colon,
         tid("f64"),
@@ -2437,6 +2920,7 @@ fn parses_stack_float_declaration() {
         program.labels[0].instructions,
         vec![Instruction::Stack {
             name: s("ratio"),
+            mutable: true,
             width: MemoryWidth::F64,
             value: Operand::FloatLiteral(s("1.5")),
         }]
@@ -2720,7 +3204,7 @@ fn rejects_xmm_register_as_memory_address() {
 #[test]
 fn parses_memory_buffer_declaration() {
     let program = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -2747,13 +3231,15 @@ fn parses_memory_buffer_declaration() {
 #[test]
 fn rejects_duplicate_memory_names() {
     let error = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u16"),
         Token::Equals,
         tnum("3"),
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u16"),
@@ -2772,7 +3258,7 @@ fn rejects_duplicate_memory_names() {
 #[test]
 fn rejects_zero_length_memory_buffer() {
     let error = parse(vec![
-        Token::Mem,
+        tid("buf"),
         tid("buf"),
         Token::Colon,
         tid("u8"),
@@ -2792,7 +3278,8 @@ fn rejects_zero_length_memory_buffer() {
 #[test]
 fn rejects_label_that_conflicts_with_memory_name() {
     let mut program = parse(vec![
-        Token::Mem,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u8"),
@@ -2815,7 +3302,7 @@ fn rejects_label_that_conflicts_with_memory_name() {
 }
 
 #[test]
-fn rejects_binding_that_conflicts_with_top_level_label() {
+fn allows_const_binding_to_shadow_top_level_label() {
     let program = parse(vec![
         tid("main"),
         Token::Colon,
@@ -2830,21 +3317,17 @@ fn rejects_binding_that_conflicts_with_top_level_label() {
     ])
     .unwrap();
 
-    let error = crate::parser::validate_program_symbols(&program).unwrap_err();
-
-    assert_eq!(
-        error,
-        "Name \"count\" in label \"main\" conflicts with top-level label"
-    );
+    crate::parser::validate_program_symbols(&program).unwrap();
 }
 
 #[test]
-fn rejects_stack_variable_that_conflicts_with_top_level_label() {
+fn allows_stack_variable_to_shadow_top_level_label() {
     let program = parse(vec![
         tid("main"),
         Token::Colon,
         Token::LBrace,
-        Token::Stack,
+        Token::Let,
+        Token::Mut,
         tid("count"),
         Token::Colon,
         tid("u64"),
@@ -2856,12 +3339,7 @@ fn rejects_stack_variable_that_conflicts_with_top_level_label() {
     ])
     .unwrap();
 
-    let error = crate::parser::validate_program_symbols(&program).unwrap_err();
-
-    assert_eq!(
-        error,
-        "Name \"count\" in label \"main\" conflicts with top-level label"
-    );
+    crate::parser::validate_program_symbols(&program).unwrap();
 }
 
 #[test]

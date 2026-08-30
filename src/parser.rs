@@ -104,7 +104,19 @@ impl Parser {
                 self.record_named_span(&declaration.name, declaration_start);
                 data.push(declaration);
             } else if matches!(self.peek(), Some(Token::Mem)) {
-                let declaration = self.parse_memory_declaration()?;
+                return Err(String::from(
+                    "`mem` declarations were removed; use `let mut` for scalar storage or `buf` for contiguous storage",
+                ));
+            } else if matches!(self.peek(), Some(Token::Const)) {
+                let declaration = self.parse_top_level_const_declaration()?;
+                self.record_named_span(memory_declaration_name(&declaration), declaration_start);
+                memory.push(declaration);
+            } else if matches!(self.peek(), Some(Token::Let)) {
+                let declaration = self.parse_top_level_let_declaration()?;
+                self.record_named_span(memory_declaration_name(&declaration), declaration_start);
+                memory.push(declaration);
+            } else if self.starts_buf_declaration() {
+                let declaration = self.parse_buf_declaration()?;
                 self.record_named_span(memory_declaration_name(&declaration), declaration_start);
                 memory.push(declaration);
             } else if matches!(self.peek(), Some(Token::Layout)) {
@@ -118,8 +130,33 @@ impl Parser {
             } else if matches!(self.peek(), Some(Token::Export)) {
                 match self.tokens.get(self.position + 1) {
                     Some(Token::Mem) => {
+                        return Err(String::from(
+                            "`export mem` was removed; use `export let mut` or `export buf`",
+                        ));
+                    }
+                    Some(Token::Let) => {
                         self.advance();
-                        let declaration = self.parse_memory_declaration()?;
+                        let declaration = self.parse_top_level_let_declaration()?;
+                        self.record_named_span(
+                            memory_declaration_name(&declaration),
+                            declaration_start,
+                        );
+                        exports.push(memory_declaration_name(&declaration).clone());
+                        memory.push(declaration);
+                    }
+                    Some(Token::Const) => {
+                        self.advance();
+                        let declaration = self.parse_top_level_const_declaration()?;
+                        self.record_named_span(
+                            memory_declaration_name(&declaration),
+                            declaration_start,
+                        );
+                        exports.push(memory_declaration_name(&declaration).clone());
+                        memory.push(declaration);
+                    }
+                    Some(Token::Ident(name)) if name == "buf" => {
+                        self.advance();
+                        let declaration = self.parse_buf_declaration()?;
                         self.record_named_span(
                             memory_declaration_name(&declaration),
                             declaration_start,
@@ -695,6 +732,283 @@ impl Parser {
             .record_label(name, Span::new(first.source, first.start, spans[end].end));
     }
 
+    fn starts_buf_declaration(&self) -> bool {
+        matches!(self.tokens.get(self.position), Some(Token::Ident(name)) if name == "buf")
+            && matches!(self.tokens.get(self.position + 1), Some(Token::Ident(_)))
+            && matches!(self.tokens.get(self.position + 2), Some(Token::Colon))
+    }
+
+    fn parse_top_level_let_declaration(&mut self) -> Result<MemoryDeclaration, String> {
+        self.expect(Token::Let, "Expected let declaration")?;
+        self.parse_top_level_let_declaration_after_keyword()
+    }
+
+    fn parse_top_level_const_declaration(&mut self) -> Result<MemoryDeclaration, String> {
+        self.expect(Token::Const, "Expected const declaration")?;
+        let name = self.expect_ident("binding name after const")?;
+        self.expect(Token::Colon, "Expected ':' after binding name")?;
+        let width_name = self.expect_ident("binding width after ':'")?;
+        if width_name == "str" {
+            return Err(String::from(
+                "top-level str declarations are not supported; use const name:u8 = \"...\"",
+            ));
+        }
+        let width = MemoryWidth::parse(&width_name)?;
+        self.expect(Token::Equals, "Expected '=' after binding width")?;
+
+        if width.is_float() {
+            let value = self.parse_float_literal("const initializer", width)?;
+            return Ok(MemoryDeclaration::FloatScalar {
+                name,
+                mutable: false,
+                width,
+                value,
+            });
+        }
+
+        if matches!(self.peek(), Some(Token::Text(_))) {
+            if width != MemoryWidth::U8 {
+                return Err(String::from(
+                    "String const initializers require u8 element width",
+                ));
+            }
+            let Some(Token::Text(value)) = self.advance() else {
+                unreachable!()
+            };
+            return Ok(MemoryDeclaration::Array {
+                name,
+                mutable: false,
+                width,
+                values: value
+                    .bytes()
+                    .map(|value| MemoryValue::Integer(value as i128))
+                    .collect(),
+            });
+        }
+
+        if matches!(self.peek(), Some(Token::LBracket)) {
+            let values = self.parse_memory_array_values(width)?;
+            return Ok(MemoryDeclaration::Array {
+                name,
+                mutable: false,
+                width,
+                values,
+            });
+        }
+
+        if matches!(self.peek(), Some(Token::Repeat)) {
+            self.advance();
+            self.expect(Token::LParen, "Expected '(' after repeat")?;
+            let count = self.parse_usize_literal("repeat count")?;
+            self.expect(Token::Comma, "Expected ',' after repeat count")?;
+            let value = self.parse_memory_value(width)?;
+            self.expect(Token::RParen, "Expected ')' after repeat value")?;
+            return Ok(MemoryDeclaration::Repeat {
+                name,
+                mutable: false,
+                width,
+                count,
+                value,
+            });
+        }
+
+        if matches!(self.peek(), Some(Token::Addr)) {
+            let value = self.parse_memory_value(width)?;
+            return Ok(MemoryDeclaration::Array {
+                name,
+                mutable: false,
+                width,
+                values: vec![value],
+            });
+        }
+
+        if width == MemoryWidth::Ptr {
+            return Err(String::from("ptr const initializers require addr <symbol>"));
+        }
+
+        let value = self.parse_integer_literal("const initializer")?;
+        validate_integer_binding_width(value, width)?;
+        Ok(MemoryDeclaration::Scalar {
+            name,
+            mutable: false,
+            width,
+            value,
+        })
+    }
+
+    fn parse_top_level_let_declaration_after_keyword(
+        &mut self,
+    ) -> Result<MemoryDeclaration, String> {
+        let _mutable = matches!(self.peek(), Some(Token::Mut));
+        if _mutable {
+            self.advance();
+        }
+
+        let name = self.expect_ident("binding name after let")?;
+        self.expect(Token::Colon, "Expected ':' after binding name")?;
+        let width_name = self.expect_ident("binding width after ':'")?;
+        if width_name == "str" {
+            return Err(String::from(
+                "top-level str declarations are not supported; use const string data or function-level let",
+            ));
+        }
+        let width = MemoryWidth::parse(&width_name)?;
+        self.expect(Token::Equals, "Expected '=' after binding width")?;
+
+        if width.is_float() {
+            let value = self.parse_float_literal("let initializer", width)?;
+            return Ok(MemoryDeclaration::FloatScalar {
+                name,
+                mutable: _mutable,
+                width,
+                value,
+            });
+        }
+        if matches!(self.peek(), Some(Token::Addr)) {
+            let value = self.parse_memory_value(width)?;
+            return Ok(MemoryDeclaration::Array {
+                name,
+                mutable: _mutable,
+                width,
+                values: vec![value],
+            });
+        }
+        if width == MemoryWidth::Ptr {
+            return Err(String::from("ptr let initializers require addr <symbol>"));
+        }
+        let value = self.parse_integer_literal("let initializer")?;
+        validate_integer_binding_width(value, width)?;
+        Ok(MemoryDeclaration::Scalar {
+            name,
+            mutable: _mutable,
+            width,
+            value,
+        })
+    }
+
+    fn parse_buf_declaration(&mut self) -> Result<MemoryDeclaration, String> {
+        match self.advance() {
+            Some(Token::Ident(name)) if name == "buf" => self.parse_buf_declaration_after_keyword(),
+            Some(token) => Err(format!("Expected buf declaration, found {token:?}")),
+            None => Err(String::from("Expected buf declaration, found end of input")),
+        }
+    }
+
+    fn parse_buf_declaration_after_keyword(&mut self) -> Result<MemoryDeclaration, String> {
+        let name = self.expect_ident("buffer name after buf")?;
+        self.expect(Token::Colon, "Expected ':' after buffer name")?;
+        let width = match self.advance() {
+            Some(Token::Ident(name)) => MemoryWidth::parse(&name)?,
+            Some(token) => return Err(format!("Expected buffer width after ':', found {token:?}")),
+            None => {
+                return Err(String::from(
+                    "Expected buffer width after ':', found end of input",
+                ));
+            }
+        };
+
+        let mut inferred_align = None;
+        let declaration = match self.peek() {
+            Some(Token::LParen) => {
+                self.advance();
+                let count = self.parse_memory_buffer_count(&mut inferred_align)?;
+                self.expect(Token::RParen, "Expected ')' after buffer count")?;
+                MemoryDeclaration::Buffer { name, width, count }
+            }
+            Some(Token::Equals) => {
+                self.advance();
+                if matches!(self.peek(), Some(Token::Text(_))) {
+                    if width != MemoryWidth::U8 {
+                        return Err(String::from(
+                            "String buffer initializers require u8 element width",
+                        ));
+                    }
+                    let Some(Token::Text(value)) = self.advance() else {
+                        unreachable!()
+                    };
+                    MemoryDeclaration::Array {
+                        name,
+                        mutable: true,
+                        width,
+                        values: value
+                            .bytes()
+                            .map(|value| MemoryValue::Integer(value as i128))
+                            .collect(),
+                    }
+                } else if matches!(self.peek(), Some(Token::LBracket)) {
+                    let values = self.parse_memory_array_values(width)?;
+                    MemoryDeclaration::Array {
+                        name,
+                        mutable: true,
+                        width,
+                        values,
+                    }
+                } else if matches!(self.peek(), Some(Token::Repeat)) {
+                    self.advance();
+                    self.expect(Token::LParen, "Expected '(' after repeat")?;
+                    let count = self.parse_usize_literal("repeat count")?;
+                    self.expect(Token::Comma, "Expected ',' after repeat count")?;
+                    let value = self.parse_memory_value(width)?;
+                    self.expect(Token::RParen, "Expected ')' after repeat value")?;
+                    MemoryDeclaration::Repeat {
+                        name,
+                        mutable: true,
+                        width,
+                        count,
+                        value,
+                    }
+                } else if matches!(self.peek(), Some(Token::Addr)) {
+                    let value = self.parse_memory_value(width)?;
+                    MemoryDeclaration::Array {
+                        name,
+                        mutable: true,
+                        width,
+                        values: vec![value],
+                    }
+                } else {
+                    return Err(String::from(
+                        "buf initializers require a string, array, repeat(...), or addr <symbol>",
+                    ));
+                }
+            }
+            Some(token) => {
+                return Err(format!(
+                    "Expected '=' or '(' in buf declaration, found {token:?}"
+                ));
+            }
+            None => {
+                return Err(String::from(
+                    "Expected '=' or '(' in buf declaration, found end of input",
+                ));
+            }
+        };
+
+        if matches!(self.peek(), Some(Token::Align)) {
+            self.advance();
+            let align = self.parse_usize_literal("buffer alignment")?;
+            validate_alignment(align)?;
+            if let Some(required) = inferred_align {
+                if align < required {
+                    return Err(format!(
+                        "Buffer alignment {align} is less than layout alignment {required}"
+                    ));
+                }
+            }
+            Ok(MemoryDeclaration::Aligned {
+                declaration: Box::new(declaration),
+                align,
+            })
+        } else if let Some(align) = inferred_align {
+            Ok(MemoryDeclaration::Aligned {
+                declaration: Box::new(declaration),
+                align,
+            })
+        } else {
+            Ok(declaration)
+        }
+    }
+
+    #[allow(dead_code)]
     fn parse_memory_declaration(&mut self) -> Result<MemoryDeclaration, String> {
         self.expect(Token::Mem, "Expected mem declaration")?;
 
@@ -719,7 +1033,12 @@ impl Parser {
                 if width.is_float() {
                     let value = self.parse_float_literal("memory initializer", width)?;
 
-                    MemoryDeclaration::FloatScalar { name, width, value }
+                    MemoryDeclaration::FloatScalar {
+                        name,
+                        mutable: true,
+                        width,
+                        value,
+                    }
                 } else if matches!(self.peek(), Some(Token::Text(_))) {
                     if width != MemoryWidth::U8 {
                         return Err(String::from(
@@ -732,6 +1051,7 @@ impl Parser {
                     };
                     MemoryDeclaration::Array {
                         name,
+                        mutable: true,
                         width,
                         values: value
                             .bytes()
@@ -742,6 +1062,7 @@ impl Parser {
                     let values = self.parse_memory_array_values(width)?;
                     MemoryDeclaration::Array {
                         name,
+                        mutable: true,
                         width,
                         values,
                     }
@@ -754,6 +1075,7 @@ impl Parser {
                     self.expect(Token::RParen, "Expected ')' after repeat value")?;
                     MemoryDeclaration::Repeat {
                         name,
+                        mutable: true,
                         width,
                         count,
                         value,
@@ -762,6 +1084,7 @@ impl Parser {
                     let value = self.parse_memory_value(width)?;
                     MemoryDeclaration::Array {
                         name,
+                        mutable: true,
                         width,
                         values: vec![value],
                     }
@@ -772,7 +1095,12 @@ impl Parser {
                 } else {
                     let value = self.parse_integer_literal("memory initializer")?;
                     validate_integer_binding_width(value, width)?;
-                    MemoryDeclaration::Scalar { name, width, value }
+                    MemoryDeclaration::Scalar {
+                        name,
+                        mutable: true,
+                        width,
+                        value,
+                    }
                 }
             }
             Some(Token::LParen) => {
@@ -1016,6 +1344,7 @@ impl Parser {
             Some(Token::Asm) => self.parse_inline_asm(),
             Some(Token::In) => Err(suggest_raw_x86_instruction("in")),
             Some(Token::Const) => self.parse_const_declaration(),
+            Some(Token::Let) => self.parse_let_declaration(),
             Some(Token::Print) => Err(suggest_namespaced_instruction("print", "linux.print")),
             Some(Token::Nop) => Ok(Instruction::Nop),
             Some(Token::Pop) => {
@@ -1029,7 +1358,9 @@ impl Parser {
             }
             Some(Token::Read) => Err(suggest_namespaced_instruction("read", "linux.read")),
             Some(Token::Ret) => Ok(Instruction::Ret),
-            Some(Token::Stack) => self.parse_stack_declaration(),
+            Some(Token::Stack) => Err(String::from(
+                "`stack` declarations were removed; use `let`, `let mut`, or `buf`",
+            )),
             Some(Token::Syscall) => Err(suggest_namespaced_instruction("syscall", "linux.syscall")),
             Some(Token::Ampersand) => Err(String::from(
                 "Address-of syntax is only supported on the right side of assignment",
@@ -1046,6 +1377,11 @@ impl Parser {
             Some(Token::Ident(name)) if matches!(self.peek(), Some(Token::Colon)) => Err(format!(
                 "Nested label {name}: must be local; write .{name}: instead"
             )),
+            Some(Token::Ident(name))
+                if name == "buf" && matches!(self.peek(), Some(Token::Ident(_))) =>
+            {
+                self.parse_local_buf_declaration()
+            }
             Some(Token::Ident(name)) if matches!(self.peek(), Some(Token::LBracket)) => {
                 let address = self.parse_indexed_address(name)?;
                 let width = self.parse_optional_memory_width()?;
@@ -1085,6 +1421,57 @@ impl Parser {
         Ok(Instruction::Const { name, value })
     }
 
+    fn parse_let_declaration(&mut self) -> Result<Instruction, String> {
+        let mutable = matches!(self.peek(), Some(Token::Mut));
+        if mutable {
+            self.advance();
+        }
+
+        let name = self.expect_ident("binding name after let")?;
+
+        self.expect(Token::Colon, "Expected ':' after binding name")?;
+        let width_name = self.expect_ident("binding type after ':'")?;
+
+        if width_name == "str" {
+            self.expect(Token::Equals, "Expected '=' after string binding type")?;
+            let value = self.parse_string_initializer()?;
+
+            return Ok(Instruction::StackString {
+                name,
+                mutable,
+                value,
+            });
+        }
+
+        let width = MemoryWidth::parse(&width_name)?;
+        self.expect(Token::Equals, "Expected '=' after binding width")?;
+        let value = self.parse_operand()?;
+
+        Ok(Instruction::Stack {
+            name,
+            mutable,
+            width,
+            value,
+        })
+    }
+
+    fn parse_local_buf_declaration(&mut self) -> Result<Instruction, String> {
+        let name = self.expect_ident("buffer name after buf")?;
+        self.expect(Token::Colon, "Expected ':' after buffer name")?;
+        let width_name = self.expect_ident("buffer element width after ':'")?;
+        let width = MemoryWidth::parse(&width_name)?;
+        if width != MemoryWidth::U8 {
+            return Err(String::from(
+                "Function-level buf declarations require u8 element width",
+            ));
+        }
+        self.expect(Token::LParen, "Expected '(' after buffer element width")?;
+        let count = self.parse_buffer_count()?;
+        self.expect(Token::RParen, "Expected ')' after buffer count")?;
+        Ok(Instruction::StackBuffer { name, count })
+    }
+
+    #[allow(dead_code)]
     fn parse_stack_declaration(&mut self) -> Result<Instruction, String> {
         let name = self.expect_ident("stack variable name after stack")?;
 
@@ -1095,7 +1482,11 @@ impl Parser {
             self.expect(Token::Equals, "Expected '=' after stack string type")?;
             let value = self.parse_string_initializer()?;
 
-            return Ok(Instruction::StackString { name, value });
+            return Ok(Instruction::StackString {
+                name,
+                mutable: true,
+                value,
+            });
         }
 
         let width = MemoryWidth::parse(&width_name)?;
@@ -1116,7 +1507,12 @@ impl Parser {
         self.expect(Token::Equals, "Expected '=' after stack variable width")?;
         let value = self.parse_operand()?;
 
-        Ok(Instruction::Stack { name, width, value })
+        Ok(Instruction::Stack {
+            name,
+            mutable: true,
+            width,
+            value,
+        })
     }
 
     fn parse_read_instruction(&mut self) -> Result<Instruction, String> {
@@ -1295,6 +1691,13 @@ impl Parser {
 
         if matches!(dst, AssignmentTarget::RegisterPair(_)) {
             return self.parse_wide_assignment(dst);
+        }
+
+        if matches!(self.peek(), Some(Token::Slice | Token::Text(_))) {
+            if let AssignmentTarget::Operand(Operand::Ident(name)) = dst {
+                let value = self.parse_string_initializer()?;
+                return Ok(Instruction::StackStringAssign { name, value });
+            }
         }
 
         let value = if matches!(self.peek(), Some(Token::Tilde)) {
@@ -2579,6 +2982,40 @@ fn memory_declaration_name(declaration: &MemoryDeclaration) -> &String {
     }
 }
 
+fn memory_declaration_is_mutable(declaration: &MemoryDeclaration) -> bool {
+    match declaration {
+        MemoryDeclaration::Aligned { declaration, .. } => {
+            memory_declaration_is_mutable(declaration)
+        }
+        MemoryDeclaration::Scalar { mutable, .. }
+        | MemoryDeclaration::FloatScalar { mutable, .. }
+        | MemoryDeclaration::Array { mutable, .. }
+        | MemoryDeclaration::Repeat { mutable, .. } => *mutable,
+        MemoryDeclaration::Buffer { .. } => true,
+    }
+}
+
+fn memory_declaration_scalar_width(
+    declaration: &MemoryDeclaration,
+) -> Option<(&String, MemoryWidth)> {
+    match declaration {
+        MemoryDeclaration::Aligned { declaration, .. } => {
+            memory_declaration_scalar_width(declaration)
+        }
+        MemoryDeclaration::Scalar { name, width, .. }
+        | MemoryDeclaration::FloatScalar { name, width, .. } => Some((name, *width)),
+        MemoryDeclaration::Array {
+            name,
+            width: MemoryWidth::Ptr,
+            values,
+            ..
+        } if values.len() == 1 => Some((name, MemoryWidth::Ptr)),
+        MemoryDeclaration::Buffer { .. }
+        | MemoryDeclaration::Array { .. }
+        | MemoryDeclaration::Repeat { .. } => None,
+    }
+}
+
 fn align_up(value: usize, align: usize) -> Result<usize, String> {
     let mask = align - 1;
     value
@@ -2712,33 +3149,10 @@ fn validate_exports(
 }
 
 fn validate_label_storage_names(
-    data: &[DataDeclaration],
-    memory: &[MemoryDeclaration],
+    _data: &[DataDeclaration],
+    _memory: &[MemoryDeclaration],
     labels: &[Label],
 ) -> Result<(), String> {
-    let data_names: HashSet<_> = data
-        .iter()
-        .flat_map(|declaration| {
-            std::iter::once(declaration.name.as_str()).chain(declaration.items.iter().filter_map(
-                |item| match item {
-                    DataItem::Label { name } => Some(name.as_str()),
-                    _ => None,
-                },
-            ))
-        })
-        .collect();
-    let memory_names: HashSet<_> = memory
-        .iter()
-        .map(|declaration| match declaration {
-            MemoryDeclaration::Aligned { declaration, .. } => memory_declaration_name(declaration),
-            MemoryDeclaration::Scalar { name, .. }
-            | MemoryDeclaration::FloatScalar { name, .. }
-            | MemoryDeclaration::Buffer { name, .. }
-            | MemoryDeclaration::Array { name, .. }
-            | MemoryDeclaration::Repeat { name, .. } => name,
-        })
-        .collect();
-
     for label in labels {
         let mut names = HashSet::new();
 
@@ -2747,27 +3161,13 @@ fn validate_label_storage_names(
                 Instruction::Const { name, .. }
                 | Instruction::Stack { name, .. }
                 | Instruction::StackBuffer { name, .. }
-                | Instruction::StackString { name, .. } => {
-                    if data_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level data",
-                            label.name
-                        ));
-                    }
-
-                    if memory_names.contains(name) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level memory",
-                            label.name
-                        ));
-                    }
-
-                    if !names.insert(name) {
-                        return Err(format!(
-                            "Name {name:?} is already defined in label {:?}",
-                            label.name
-                        ));
-                    }
+                | Instruction::StackString { name, .. }
+                    if !names.insert(name) =>
+                {
+                    return Err(format!(
+                        "Name {name:?} is already defined in label {:?}",
+                        label.name
+                    ));
                 }
                 _ => {}
             }
@@ -2854,6 +3254,22 @@ pub fn validate_program_symbols(program: &Program) -> Result<(), String> {
             | MemoryDeclaration::Repeat { name, .. } => name.as_str(),
         })
         .collect();
+    let immutable_memory_names: HashSet<&str> = memory
+        .iter()
+        .filter(|declaration| !memory_declaration_is_mutable(declaration))
+        .map(|declaration| memory_declaration_name(declaration).as_str())
+        .collect();
+    let top_level_scalar_names: HashSet<&str> = memory
+        .iter()
+        .filter_map(|declaration| memory_declaration_scalar_width(declaration))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let immutable_top_level_scalar_names: HashSet<&str> = memory
+        .iter()
+        .filter(|declaration| !memory_declaration_is_mutable(declaration))
+        .filter_map(|declaration| memory_declaration_scalar_width(declaration))
+        .map(|(name, _)| name.as_str())
+        .collect();
     let mut label_names = HashSet::new();
     let top_level_label_names: HashSet<&str> =
         labels.iter().map(|label| label.name.as_str()).collect();
@@ -2921,24 +3337,29 @@ pub fn validate_program_symbols(program: &Program) -> Result<(), String> {
         let mut bindings = HashSet::new();
         let mut operand_bindings = HashSet::new();
         let mut string_bindings = HashSet::new();
+        let mut immutable_bindings = HashSet::new();
+        let mut mutable_string_bindings = HashSet::new();
         let mut stack_buffers = HashMap::new();
         for instruction in &label.instructions {
+            let context = InstructionSymbolContext {
+                bindings: &bindings,
+                operand_bindings: &operand_bindings,
+                string_bindings: &string_bindings,
+                stack_buffers: &stack_buffers,
+                memory: &memory_names,
+                immutable_memory: &immutable_memory_names,
+                top_level_scalars: &top_level_scalar_names,
+                immutable_top_level_scalars: &immutable_top_level_scalar_names,
+                immutable_bindings: &immutable_bindings,
+                mutable_string_bindings: &mutable_string_bindings,
+                labels: &global_symbols,
+                top_level_labels: &top_level_label_names,
+                current_label: &label.name,
+            };
+            validate_instruction_symbols(instruction, &context)?;
+
             match instruction {
                 Instruction::Const { name, value } => {
-                    if data_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level data",
-                            label.name
-                        ));
-                    }
-
-                    if label_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level label",
-                            label.name
-                        ));
-                    }
-
                     bindings.insert(name.as_str());
                     if matches!(
                         value,
@@ -2949,100 +3370,62 @@ pub fn validate_program_symbols(program: &Program) -> Result<(), String> {
                         string_bindings.insert(name.as_str());
                     }
                 }
-                Instruction::Stack { name, .. } => {
-                    if data_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level data",
-                            label.name
-                        ));
-                    }
-
-                    if label_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level label",
-                            label.name
-                        ));
-                    }
-
+                Instruction::Stack { name, mutable, .. } => {
                     bindings.insert(name.as_str());
                     operand_bindings.insert(name.as_str());
+                    if !mutable {
+                        immutable_bindings.insert(name.as_str());
+                    }
                 }
                 Instruction::StackBuffer { name, count } => {
-                    if data_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level data",
-                            label.name
-                        ));
-                    }
-
-                    if label_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level label",
-                            label.name
-                        ));
-                    }
-
                     bindings.insert(name.as_str());
                     stack_buffers.insert(name.as_str(), *count);
                 }
-                Instruction::StackString { name, .. } => {
-                    if data_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level data",
-                            label.name
-                        ));
-                    }
-
-                    if label_names.contains(name.as_str()) {
-                        return Err(format!(
-                            "Name {name:?} in label {:?} conflicts with top-level label",
-                            label.name
-                        ));
-                    }
-
+                Instruction::StackString { name, mutable, .. } => {
                     bindings.insert(name.as_str());
                     string_bindings.insert(name.as_str());
+                    if !mutable {
+                        immutable_bindings.insert(name.as_str());
+                    } else {
+                        mutable_string_bindings.insert(name.as_str());
+                    }
                 }
                 _ => {}
             }
-        }
-
-        for instruction in &label.instructions {
-            validate_instruction_symbols(
-                instruction,
-                &bindings,
-                &operand_bindings,
-                &string_bindings,
-                &stack_buffers,
-                &memory_names,
-                &global_symbols,
-                &top_level_label_names,
-                &label.name,
-            )?;
         }
     }
 
     Ok(())
 }
 
+struct InstructionSymbolContext<'a> {
+    bindings: &'a HashSet<&'a str>,
+    operand_bindings: &'a HashSet<&'a str>,
+    string_bindings: &'a HashSet<&'a str>,
+    stack_buffers: &'a HashMap<&'a str, usize>,
+    memory: &'a HashSet<&'a str>,
+    immutable_memory: &'a HashSet<&'a str>,
+    top_level_scalars: &'a HashSet<&'a str>,
+    immutable_top_level_scalars: &'a HashSet<&'a str>,
+    immutable_bindings: &'a HashSet<&'a str>,
+    mutable_string_bindings: &'a HashSet<&'a str>,
+    labels: &'a HashSet<&'a str>,
+    top_level_labels: &'a HashSet<&'a str>,
+    current_label: &'a str,
+}
+
 fn validate_instruction_symbols(
     instruction: &Instruction,
-    bindings: &HashSet<&str>,
-    operand_bindings: &HashSet<&str>,
-    string_bindings: &HashSet<&str>,
-    stack_buffers: &HashMap<&str, usize>,
-    memory: &HashSet<&str>,
-    labels: &HashSet<&str>,
-    top_level_labels: &HashSet<&str>,
-    current_label: &str,
+    context: &InstructionSymbolContext<'_>,
 ) -> Result<(), String> {
     match instruction {
         Instruction::Call {
             target: ControlTarget::Label(target),
         } => {
-            if !top_level_labels.contains(target.as_str()) {
+            if !context.top_level_labels.contains(target.as_str()) {
                 return Err(format!(
-                    "call target {target:?} in label {current_label:?} must be a top-level function"
+                    "call target {target:?} in label {:?} must be a top-level function",
+                    context.current_label
                 ));
             }
         }
@@ -3050,25 +3433,30 @@ fn validate_instruction_symbols(
             target: ControlTarget::Label(target),
             ..
         } => {
-            if !labels.contains(target.as_str()) {
+            if !context.labels.contains(target.as_str()) {
                 return Err(format!(
-                    "Unknown label {target:?} in label {current_label:?}"
+                    "Unknown label {target:?} in label {:?}",
+                    context.current_label
                 ));
             }
 
             // keep top_level_labels check for defensive AST invariants
-            if !is_local_label_name(target) || top_level_labels.contains(target.as_str()) {
+            if !is_local_label_name(target) || context.top_level_labels.contains(target.as_str()) {
                 return Err(format!(
-                    "jmp target {target:?} in label {current_label:?} must be a local label"
+                    "jmp target {target:?} in label {:?} must be a local label",
+                    context.current_label
                 ));
             }
         }
         Instruction::Print { parts } => {
             for part in parts {
                 if let PrintPart::Binding(name) = part {
-                    if !bindings.contains(name.as_str()) {
+                    if !context.bindings.contains(name.as_str())
+                        && !context.top_level_scalars.contains(name.as_str())
+                    {
                         return Err(format!(
-                            "Unknown binding {name:?} in label {current_label:?}"
+                            "Unknown binding {name:?} in label {:?}",
+                            context.current_label
                         ));
                     }
                 }
@@ -3077,13 +3465,44 @@ fn validate_instruction_symbols(
         Instruction::Read {
             dst: Operand::Pointer(name),
             ..
-        } if !memory.contains(name.as_str()) && !stack_buffers.contains_key(name.as_str()) => {
+        } if !context.memory.contains(name.as_str())
+            && !context.stack_buffers.contains_key(name.as_str()) =>
+        {
             return Err(format!(
-                "Read destination {name:?} in label {current_label:?} must be memory or a stack buffer"
+                "Read destination {name:?} in label {:?} must be memory or a stack buffer",
+                context.current_label
             ));
+        }
+        Instruction::StackStringAssign { name, .. } => {
+            if !context.string_bindings.contains(name.as_str()) {
+                return Err(format!(
+                    "Unknown string binding {name:?} in label {:?}",
+                    context.current_label
+                ));
+            }
+            if !context.mutable_string_bindings.contains(name.as_str()) {
+                return Err(format!(
+                    "Cannot assign to immutable string binding {name:?} in label {:?}",
+                    context.current_label
+                ));
+            }
         }
         _ => {}
     }
+
+    validate_scalar_storage_operands(
+        instruction,
+        context.top_level_scalars,
+        context.current_label,
+    )?;
+    validate_assignment_mutability(
+        instruction,
+        context.immutable_memory,
+        context.immutable_top_level_scalars,
+        context.immutable_bindings,
+        context.bindings,
+        context.current_label,
+    )?;
 
     let mut result = Ok(());
     instruction.visit_operands(|operand| {
@@ -3091,24 +3510,98 @@ fn validate_instruction_symbols(
             return;
         }
 
-        if is_string_binding_memory_assignment_operand(instruction, operand, string_bindings) {
+        if is_string_binding_memory_assignment_operand(
+            instruction,
+            operand,
+            context.string_bindings,
+        ) {
             return;
         }
 
         result = validate_operand_symbol(
             operand,
-            bindings,
-            operand_bindings,
-            string_bindings,
-            stack_buffers,
-            memory,
-            labels,
-            current_label,
+            context.bindings,
+            context.operand_bindings,
+            context.string_bindings,
+            context.stack_buffers,
+            context.memory,
+            context.top_level_scalars,
+            context.labels,
+            context.current_label,
         );
     });
 
     result?;
-    validate_stack_buffer_accesses(instruction, stack_buffers)
+    validate_stack_buffer_accesses(instruction, context.stack_buffers)
+}
+
+fn validate_scalar_storage_operands(
+    instruction: &Instruction,
+    top_level_scalars: &HashSet<&str>,
+    current_label: &str,
+) -> Result<(), String> {
+    let mut result = Ok(());
+    instruction.visit_operands(|operand| {
+        if result.is_err() {
+            return;
+        }
+        let (Operand::Dereference { address, .. } | Operand::AddressOf(address)) = operand else {
+            return;
+        };
+        let AddressTerm::Ident(name) = &address.first else {
+            return;
+        };
+        if top_level_scalars.contains(name.as_str()) {
+            result = Err(format!(
+                "Cannot dereference scalar binding {name:?} in label {current_label:?}; use {name} to load its value or &{name} for its address"
+            ));
+        }
+    });
+
+    result
+}
+
+fn validate_assignment_mutability(
+    instruction: &Instruction,
+    immutable_memory: &HashSet<&str>,
+    immutable_top_level_scalars: &HashSet<&str>,
+    immutable_bindings: &HashSet<&str>,
+    local_bindings: &HashSet<&str>,
+    current_label: &str,
+) -> Result<(), String> {
+    let dst = match instruction {
+        Instruction::Assign { dst, .. } | Instruction::AssignIf { dst, .. } => dst,
+        _ => return Ok(()),
+    };
+
+    match dst {
+        AssignmentTarget::Operand(Operand::Ident(name))
+            if immutable_bindings.contains(name.as_str()) =>
+        {
+            Err(format!(
+                "Cannot assign to immutable binding {name:?} in label {current_label:?}"
+            ))
+        }
+        AssignmentTarget::Operand(Operand::Ident(name))
+            if !local_bindings.contains(name.as_str())
+                && immutable_top_level_scalars.contains(name.as_str()) =>
+        {
+            Err(format!(
+                "Cannot assign to immutable top-level binding {name:?} in label {current_label:?}"
+            ))
+        }
+        AssignmentTarget::Operand(Operand::Dereference { address, .. }) => {
+            if let AddressTerm::Ident(name) = &address.first {
+                if immutable_memory.contains(name.as_str()) {
+                    return Err(format!(
+                        "Cannot assign to immutable top-level binding {name:?} in label {current_label:?}"
+                    ));
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn validate_stack_buffer_accesses(
@@ -3213,6 +3706,7 @@ fn validate_operand_symbol(
     string_bindings: &HashSet<&str>,
     stack_buffers: &HashMap<&str, usize>,
     memory: &HashSet<&str>,
+    top_level_scalars: &HashSet<&str>,
     labels: &HashSet<&str>,
     current_label: &str,
 ) -> Result<(), String> {
@@ -3225,20 +3719,25 @@ fn validate_operand_symbol(
                 string_bindings,
                 stack_buffers,
                 memory,
+                top_level_scalars,
                 labels,
                 current_label,
             )
         }
-        Operand::Ident(name) if !operand_bindings.contains(name.as_str()) => {
-            if bindings.contains(name.as_str()) {
-                Err(format!(
-                    "String binding {name:?} in label {current_label:?} cannot be used as an operand"
-                ))
-            } else {
-                Err(format!(
-                    "Unknown symbol {name:?} in label {current_label:?}"
-                ))
-            }
+        Operand::Ident(name)
+            if !operand_bindings.contains(name.as_str()) && bindings.contains(name.as_str()) =>
+        {
+            Err(format!(
+                "String binding {name:?} in label {current_label:?} cannot be used as an operand"
+            ))
+        }
+        Operand::Ident(name)
+            if !operand_bindings.contains(name.as_str())
+                && !top_level_scalars.contains(name.as_str()) =>
+        {
+            Err(format!(
+                "Unknown symbol {name:?} in label {current_label:?}"
+            ))
         }
         Operand::StringProperty { name, .. } if !bindings.contains(name.as_str()) => Err(format!(
             "Unknown string binding {name:?} in label {current_label:?}"

@@ -4,6 +4,7 @@ use crate::ast::{
     StringProperty, WidthConversion,
 };
 use crate::ir;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LoweringError {
@@ -23,10 +24,15 @@ impl LoweringError {
 }
 
 pub fn lower_program(program: &crate::ast::Program) -> Result<ir::Program, LoweringError> {
+    let global_scalars = program
+        .memory
+        .iter()
+        .filter_map(ast_memory_scalar_width)
+        .collect::<HashMap<_, _>>();
     let labels = program
         .labels
         .iter()
-        .map(lower_label)
+        .map(|label| lower_label(label, &global_scalars))
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(ir::Program {
@@ -39,6 +45,29 @@ pub fn lower_program(program: &crate::ast::Program) -> Result<ir::Program, Lower
             .collect(),
         labels,
     })
+}
+
+fn ast_memory_scalar_width(
+    declaration: &crate::ast::MemoryDeclaration,
+) -> Option<(String, crate::ast::MemoryWidth)> {
+    match declaration {
+        crate::ast::MemoryDeclaration::Aligned { declaration, .. } => {
+            ast_memory_scalar_width(declaration)
+        }
+        crate::ast::MemoryDeclaration::Scalar { name, width, .. }
+        | crate::ast::MemoryDeclaration::FloatScalar { name, width, .. } => {
+            Some((name.clone(), *width))
+        }
+        crate::ast::MemoryDeclaration::Array {
+            name,
+            width: crate::ast::MemoryWidth::Ptr,
+            values,
+            ..
+        } if values.len() == 1 => Some((name.clone(), crate::ast::MemoryWidth::Ptr)),
+        crate::ast::MemoryDeclaration::Buffer { .. }
+        | crate::ast::MemoryDeclaration::Array { .. }
+        | crate::ast::MemoryDeclaration::Repeat { .. } => None,
+    }
 }
 
 pub fn lower_stack_layout(label: &crate::ast::Label) -> ir::StackLayout {
@@ -64,11 +93,30 @@ pub fn lower_stack_layout(label: &crate::ast::Label) -> ir::StackLayout {
     ir::StackLayout { slots }
 }
 
-fn lower_label(label: &crate::ast::Label) -> Result<ir::Label, LoweringError> {
+fn lower_label(
+    label: &crate::ast::Label,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+) -> Result<ir::Label, LoweringError> {
     let mut instructions = Vec::with_capacity(label.instructions.len());
+    let mut local_bindings = HashSet::new();
 
     for (index, instruction) in label.instructions.iter().enumerate() {
-        instructions.push(lower_instruction(&label.name, index, instruction)?);
+        instructions.push(lower_instruction(
+            &label.name,
+            index,
+            instruction,
+            global_scalars,
+            &local_bindings,
+        )?);
+        match instruction {
+            Instruction::Const { name, .. }
+            | Instruction::Stack { name, .. }
+            | Instruction::StackBuffer { name, .. }
+            | Instruction::StackString { name, .. } => {
+                local_bindings.insert(name.clone());
+            }
+            _ => {}
+        }
     }
 
     Ok(ir::Label {
@@ -113,20 +161,28 @@ fn lower_memory_declaration(memory: &crate::ast::MemoryDeclaration) -> ir::Memor
                 align: *align,
             }
         }
-        crate::ast::MemoryDeclaration::Scalar { name, width, value } => {
-            ir::MemoryDeclaration::Scalar {
-                name: name.clone(),
-                width: *width,
-                value: *value,
-            }
-        }
-        crate::ast::MemoryDeclaration::FloatScalar { name, width, value } => {
-            ir::MemoryDeclaration::FloatScalar {
-                name: name.clone(),
-                width: *width,
-                value: value.clone(),
-            }
-        }
+        crate::ast::MemoryDeclaration::Scalar {
+            name,
+            mutable,
+            width,
+            value,
+        } => ir::MemoryDeclaration::Scalar {
+            name: name.clone(),
+            mutable: *mutable,
+            width: *width,
+            value: *value,
+        },
+        crate::ast::MemoryDeclaration::FloatScalar {
+            name,
+            mutable,
+            width,
+            value,
+        } => ir::MemoryDeclaration::FloatScalar {
+            name: name.clone(),
+            mutable: *mutable,
+            width: *width,
+            value: value.clone(),
+        },
         crate::ast::MemoryDeclaration::Buffer { name, width, count } => {
             ir::MemoryDeclaration::Buffer {
                 name: name.clone(),
@@ -136,20 +192,24 @@ fn lower_memory_declaration(memory: &crate::ast::MemoryDeclaration) -> ir::Memor
         }
         crate::ast::MemoryDeclaration::Array {
             name,
+            mutable,
             width,
             values,
         } => ir::MemoryDeclaration::Array {
             name: name.clone(),
+            mutable: *mutable,
             width: *width,
             values: values.iter().map(lower_memory_value).collect(),
         },
         crate::ast::MemoryDeclaration::Repeat {
             name,
+            mutable,
             width,
             count,
             value,
         } => ir::MemoryDeclaration::Repeat {
             name: name.clone(),
+            mutable: *mutable,
             width: *width,
             count: *count,
             value: lower_memory_value(value),
@@ -170,6 +230,8 @@ fn lower_instruction(
     label: &str,
     index: usize,
     instruction: &Instruction,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
 ) -> Result<ir::Instruction, LoweringError> {
     match instruction {
         Instruction::Assign { dst, value } => match (dst, value) {
@@ -188,8 +250,8 @@ fn lower_instruction(
                 dst: lower_pair(dst),
                 signed: *signed,
                 division: false,
-                lhs: lower_operand(lhs),
-                rhs: lower_operand(rhs),
+                lhs: lower_operand(lhs, global_scalars, local_bindings),
+                rhs: lower_operand(rhs, global_scalars, local_bindings),
             }),
             (
                 AssignmentTarget::RegisterPair(dst),
@@ -198,12 +260,12 @@ fn lower_instruction(
                 dst: lower_pair(dst),
                 signed: *signed,
                 division: true,
-                lhs: lower_operand(lhs),
-                rhs: lower_operand(rhs),
+                lhs: lower_operand(lhs, global_scalars, local_bindings),
+                rhs: lower_operand(rhs, global_scalars, local_bindings),
             }),
             (dst, value) => Ok(ir::Instruction::Assign {
-                dst: lower_target(dst, label, index)?,
-                value: lower_value(value, label, index)?,
+                dst: lower_target(dst, label, index, global_scalars, local_bindings)?,
+                value: lower_value(value, label, index, global_scalars, local_bindings)?,
             }),
         },
         Instruction::AssignIf {
@@ -211,62 +273,73 @@ fn lower_instruction(
             value,
             condition,
         } => Ok(ir::Instruction::AssignIf {
-            dst: lower_target(dst, label, index)?,
-            value: lower_value(value, label, index)?,
-            condition: lower_condition(condition),
+            dst: lower_target(dst, label, index, global_scalars, local_bindings)?,
+            value: lower_value(value, label, index, global_scalars, local_bindings)?,
+            condition: lower_condition(condition, global_scalars, local_bindings),
         }),
         Instruction::Const { name, value } => Ok(ir::Instruction::Const {
             name: name.clone(),
             value: lower_const_value(value),
         }),
         Instruction::Call { target } => Ok(ir::Instruction::Call {
-            target: lower_control_target(target),
+            target: lower_control_target(target, global_scalars, local_bindings),
         }),
         Instruction::Exit { code } => Ok(ir::Instruction::Exit { code: *code }),
         Instruction::Jmp { target, condition } => Ok(ir::Instruction::Jmp {
-            target: lower_control_target(target),
-            condition: condition.as_ref().map(lower_condition),
+            target: lower_control_target(target, global_scalars, local_bindings),
+            condition: condition
+                .as_ref()
+                .map(|condition| lower_condition(condition, global_scalars, local_bindings)),
         }),
         Instruction::Label { name } => Ok(ir::Instruction::Label { name: name.clone() }),
         Instruction::Nop => Ok(ir::Instruction::Nop),
         Instruction::Ret => Ok(ir::Instruction::Ret),
-        Instruction::Stack { name, width, value } => Ok(ir::Instruction::Stack {
+        Instruction::Stack {
+            name, width, value, ..
+        } => Ok(ir::Instruction::Stack {
             name: name.clone(),
             width: *width,
-            value: lower_operand(value),
+            value: lower_operand(value, global_scalars, local_bindings),
         }),
         Instruction::StackBuffer { name, count } => Ok(ir::Instruction::StackBuffer {
             name: name.clone(),
             count: *count,
         }),
-        Instruction::StackString { name, value } => Ok(ir::Instruction::StackString {
+        Instruction::StackString { name, value, .. } => Ok(ir::Instruction::StackString {
             name: name.clone(),
-            value: lower_string_initializer(value),
+            value: lower_string_initializer(value, global_scalars, local_bindings),
+        }),
+        Instruction::StackStringAssign { name, value } => Ok(ir::Instruction::StackStringAssign {
+            name: name.clone(),
+            value: lower_string_initializer(value, global_scalars, local_bindings),
         }),
         Instruction::Print { parts } => Ok(ir::Instruction::Runtime(ir::RuntimeOperation::Print {
-            parts: parts.iter().map(lower_print_part).collect(),
+            parts: parts
+                .iter()
+                .map(|part| lower_print_part(part, global_scalars, local_bindings))
+                .collect(),
         })),
         Instruction::Read { src, dst, len } => {
             Ok(ir::Instruction::Runtime(ir::RuntimeOperation::Read {
                 source: match src {
                     crate::ast::ReadSource::Stdin => ir::ReadSource::Stdin,
                 },
-                dst: lower_operand(dst),
-                len: lower_operand(len),
+                dst: lower_operand(dst, global_scalars, local_bindings),
+                len: lower_operand(len, global_scalars, local_bindings),
             }))
         }
         Instruction::Release { ptr, len } => {
             Ok(ir::Instruction::Runtime(ir::RuntimeOperation::Release {
-                ptr: lower_operand(ptr),
-                len: lower_operand(len),
+                ptr: lower_operand(ptr, global_scalars, local_bindings),
+                len: lower_operand(len, global_scalars, local_bindings),
             }))
         }
         Instruction::InlineAsm { text } => Ok(ir::Instruction::InlineAsm { text: text.clone() }),
         Instruction::Pop { dst } => Ok(ir::Instruction::Pop {
-            dst: lower_operand(dst),
+            dst: lower_operand(dst, global_scalars, local_bindings),
         }),
         Instruction::Push { src } => Ok(ir::Instruction::Push {
-            src: lower_operand(src),
+            src: lower_operand(src, global_scalars, local_bindings),
         }),
         Instruction::Syscall => Ok(ir::Instruction::Syscall),
     }
@@ -290,9 +363,13 @@ fn lower_target(
     target: &AssignmentTarget,
     label: &str,
     index: usize,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
 ) -> Result<ir::Operand, LoweringError> {
     match target {
-        AssignmentTarget::Operand(operand) => Ok(lower_operand(operand)),
+        AssignmentTarget::Operand(operand) => {
+            Ok(lower_operand(operand, global_scalars, local_bindings))
+        }
         AssignmentTarget::RegisterPair(_) => Err(LoweringError::unsupported(
             label,
             index,
@@ -305,22 +382,32 @@ fn lower_value(
     value: &AssignmentValue,
     label: &str,
     index: usize,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
 ) -> Result<ir::Value, LoweringError> {
     match value {
-        AssignmentValue::Operand(operand) => Ok(ir::Value::Operand(lower_operand(operand))),
-        AssignmentValue::Expression(expression) => lower_expression(expression),
+        AssignmentValue::Operand(operand) => Ok(ir::Value::Operand(lower_operand(
+            operand,
+            global_scalars,
+            local_bindings,
+        ))),
+        AssignmentValue::Expression(expression) => {
+            lower_expression(expression, global_scalars, local_bindings)
+        }
         AssignmentValue::Binary { op, lhs, rhs } => Ok(ir::Value::Binary {
             op: *op,
-            lhs: lower_operand(lhs),
-            rhs: lower_operand(rhs),
+            lhs: lower_operand(lhs, global_scalars, local_bindings),
+            rhs: lower_operand(rhs, global_scalars, local_bindings),
         }),
         AssignmentValue::BitwiseUnary { op, operand } => Ok(ir::Value::BitwiseUnary {
             op: *op,
-            operand: lower_operand(operand),
+            operand: lower_operand(operand, global_scalars, local_bindings),
         }),
-        AssignmentValue::Condition(condition) => {
-            Ok(ir::Value::Condition(lower_condition(condition)))
-        }
+        AssignmentValue::Condition(condition) => Ok(ir::Value::Condition(lower_condition(
+            condition,
+            global_scalars,
+            local_bindings,
+        ))),
         AssignmentValue::FloatBinary {
             width,
             op,
@@ -329,22 +416,22 @@ fn lower_value(
         } => Ok(ir::Value::FloatBinary {
             width: *width,
             op: *op,
-            lhs: lower_operand(lhs),
-            rhs: lower_operand(rhs),
+            lhs: lower_operand(lhs, global_scalars, local_bindings),
+            rhs: lower_operand(rhs, global_scalars, local_bindings),
         }),
         AssignmentValue::IntrinsicCall { op, width, args } => Ok(ir::Value::IntrinsicCall {
             op: *op,
             width: *width,
             args: args
                 .iter()
-                .map(|arg| Ok(lower_operand(arg)))
+                .map(|arg| Ok(lower_operand(arg, global_scalars, local_bindings)))
                 .collect::<Result<Vec<_>, LoweringError>>()?,
         }),
         AssignmentValue::StringBytes { value } => Ok(ir::Value::StringBytes {
             value: value.clone(),
         }),
         AssignmentValue::LinuxReserve { len } => Ok(ir::Value::PlatformReserve {
-            len: lower_operand(len),
+            len: lower_operand(len, global_scalars, local_bindings),
         }),
         AssignmentValue::WideMultiply { .. }
         | AssignmentValue::WideDivide { .. }
@@ -363,8 +450,24 @@ fn lower_pair(pair: &crate::ast::RegisterPair) -> ir::RegisterPair {
     }
 }
 
-fn lower_print_part(part: &crate::ast::PrintPart) -> ir::PrintPart {
+fn lower_print_part(
+    part: &crate::ast::PrintPart,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> ir::PrintPart {
     match part {
+        crate::ast::PrintPart::Binding(name)
+            if global_scalars.contains_key(name) && !local_bindings.contains(name) =>
+        {
+            ir::PrintPart::FormattedOperand {
+                format: ir::PrintFormat::Infer,
+                operand: lower_operand(
+                    &Operand::Ident(name.clone()),
+                    global_scalars,
+                    local_bindings,
+                ),
+            }
+        }
         crate::ast::PrintPart::Binding(name) => ir::PrintPart::Binding(name.clone()),
         crate::ast::PrintPart::FormattedOperand { format, operand } => {
             ir::PrintPart::FormattedOperand {
@@ -380,71 +483,99 @@ fn lower_print_part(part: &crate::ast::PrintPart) -> ir::PrintPart {
                     crate::ast::PrintFormat::Binary => ir::PrintFormat::Binary,
                     crate::ast::PrintFormat::Pointer => ir::PrintFormat::Pointer,
                 },
-                operand: lower_operand(operand),
+                operand: lower_operand(operand, global_scalars, local_bindings),
             }
         }
         crate::ast::PrintPart::Literal(value) => ir::PrintPart::Literal(value.clone()),
-        crate::ast::PrintPart::Operand(operand) => ir::PrintPart::Operand(lower_operand(operand)),
+        crate::ast::PrintPart::Operand(operand) => {
+            ir::PrintPart::Operand(lower_operand(operand, global_scalars, local_bindings))
+        }
     }
 }
 
-fn lower_expression(expression: &Expression) -> Result<ir::Value, LoweringError> {
+fn lower_expression(
+    expression: &Expression,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> Result<ir::Value, LoweringError> {
     match expression {
-        Expression::Operand(operand) => Ok(ir::Value::Operand(lower_operand(operand))),
+        Expression::Operand(operand) => Ok(ir::Value::Operand(lower_operand(
+            operand,
+            global_scalars,
+            local_bindings,
+        ))),
         Expression::Binary { op, lhs, rhs } => Ok(ir::Value::Expression {
             op: *op,
-            lhs: Box::new(lower_expression(lhs)?),
-            rhs: Box::new(lower_expression(rhs)?),
+            lhs: Box::new(lower_expression(lhs, global_scalars, local_bindings)?),
+            rhs: Box::new(lower_expression(rhs, global_scalars, local_bindings)?),
         }),
     }
 }
 
-pub fn lower_condition(condition: &ConditionExpr) -> ir::Condition {
+pub fn lower_condition(
+    condition: &ConditionExpr,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> ir::Condition {
     match condition {
         ConditionExpr::Compare(condition) => ir::Condition::Compare {
-            lhs: lower_operand(&condition.lhs),
+            lhs: lower_operand(&condition.lhs, global_scalars, local_bindings),
             op: condition.op,
-            rhs: lower_operand(&condition.rhs),
+            rhs: lower_operand(&condition.rhs, global_scalars, local_bindings),
         },
         ConditionExpr::BitwiseAndZero { lhs, rhs, op } => ir::Condition::BitwiseAndZero {
-            lhs: lower_operand(lhs),
-            rhs: lower_operand(rhs),
+            lhs: lower_operand(lhs, global_scalars, local_bindings),
+            rhs: lower_operand(rhs, global_scalars, local_bindings),
             op: *op,
         },
     }
 }
 
-pub fn lower_control_target(target: &ControlTarget) -> ir::ControlTarget {
+pub fn lower_control_target(
+    target: &ControlTarget,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> ir::ControlTarget {
     match target {
         ControlTarget::Label(name) => ir::ControlTarget::Label(name.clone()),
-        ControlTarget::Operand(operand) => ir::ControlTarget::Operand(lower_operand(operand)),
+        ControlTarget::Operand(operand) => {
+            ir::ControlTarget::Operand(lower_operand(operand, global_scalars, local_bindings))
+        }
     }
 }
 
-fn lower_string_initializer(initializer: &StringInitializer) -> ir::StringInitializer {
+fn lower_string_initializer(
+    initializer: &StringInitializer,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> ir::StringInitializer {
     match initializer {
         StringInitializer::Literal(value) => ir::StringInitializer::Literal(value.clone()),
         StringInitializer::Slice { ptr, len } => ir::StringInitializer::Slice {
-            ptr: lower_operand(ptr),
-            len: lower_operand(len),
+            ptr: lower_operand(ptr, global_scalars, local_bindings),
+            len: lower_operand(len, global_scalars, local_bindings),
         },
     }
 }
 
-fn lower_operand(operand: &Operand) -> ir::Operand {
+fn lower_operand(
+    operand: &Operand,
+    global_scalars: &HashMap<String, crate::ast::MemoryWidth>,
+    local_bindings: &HashSet<String>,
+) -> ir::Operand {
     match operand {
         Operand::Converted {
             operand,
             conversion,
         } => ir::Operand::Converted {
-            operand: Box::new(lower_operand(operand)),
+            operand: Box::new(lower_operand(operand, global_scalars, local_bindings)),
             conversion: match conversion {
                 WidthConversion::SignExtend => ir::WidthConversion::SignExtend,
                 WidthConversion::ZeroExtend => ir::WidthConversion::ZeroExtend,
             },
         },
         Operand::Cast { operand, width } => ir::Operand::Cast {
-            operand: Box::new(lower_operand(operand)),
+            operand: Box::new(lower_operand(operand, global_scalars, local_bindings)),
             width: *width,
         },
         Operand::Dereference { address, width } => ir::Operand::Memory {
@@ -455,6 +586,17 @@ fn lower_operand(operand: &Operand) -> ir::Operand {
         Operand::FloatLiteral(value) => ir::Operand::FloatLiteral(value.clone()),
         Operand::Immediate(value) => ir::Operand::Immediate(*value),
         Operand::Register(name) => ir::Operand::TargetRegister(name.clone()),
+        Operand::Ident(name)
+            if global_scalars.contains_key(name) && !local_bindings.contains(name) =>
+        {
+            ir::Operand::Memory {
+                address: ir::Address {
+                    first: ir::AddressTerm::Name(name.clone()),
+                    rest: Vec::new(),
+                },
+                width: global_scalars.get(name).copied(),
+            }
+        }
         Operand::Ident(name) => ir::Operand::Name(name.clone()),
         Operand::StringProperty { name, property } => ir::Operand::StringProperty {
             name: name.clone(),
@@ -502,13 +644,141 @@ fn lower_address_term(term: &AddressTerm) -> ir::AddressTerm {
 mod tests {
     use crate::ast::{
         AssignmentTarget, AssignmentValue, Condition, ConditionExpr, ExprOp, Expression,
-        Instruction, MathOp, MemoryWidth, Operand, Program,
+        Instruction, MathOp, MemoryDeclaration, MemoryValue, MemoryWidth, Operand, Program,
     };
+    use crate::diagnostic::SourceId;
     use crate::ir;
+    use crate::lexer::lex_with_spans;
     use crate::lower::lower_program;
+    use crate::parser::Parser;
 
     fn ident(name: &str) -> Operand {
         Operand::Ident(name.to_owned())
+    }
+
+    #[test]
+    fn lowers_bare_global_scalar_names_as_memory_operands() {
+        let source = Program {
+            entry: "main".to_owned(),
+            imports: Vec::new(),
+            exports: Vec::new(),
+            data: Vec::new(),
+            memory: vec![MemoryDeclaration::Scalar {
+                name: "count".to_owned(),
+                mutable: true,
+                width: MemoryWidth::U64,
+                value: 1,
+            }],
+            labels: vec![crate::ast::Label {
+                external: false,
+                contract: None,
+                name: "main".to_owned(),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(ident("count")),
+                        value: AssignmentValue::Operand(Operand::Immediate(2)),
+                    },
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(Operand::Register("rax".to_owned())),
+                        value: AssignmentValue::Operand(ident("count")),
+                    },
+                ],
+            }],
+        };
+
+        let lowered = lower_program(&source).unwrap();
+
+        assert!(matches!(
+            &lowered.labels[0].instructions[0],
+            ir::Instruction::Assign {
+                dst: ir::Operand::Memory { address, width: Some(MemoryWidth::U64) },
+                ..
+            } if address.first == ir::AddressTerm::Name("count".to_owned())
+        ));
+        assert!(matches!(
+            &lowered.labels[0].instructions[1],
+            ir::Instruction::Assign {
+                value: ir::Value::Operand(ir::Operand::Memory { address, width: Some(MemoryWidth::U64) }),
+                ..
+            } if address.first == ir::AddressTerm::Name("count".to_owned())
+        ));
+    }
+
+    #[test]
+    fn lowers_global_pointer_let_print_bindings_as_memory_operands() {
+        let source = Program {
+            entry: "main".to_owned(),
+            imports: Vec::new(),
+            exports: Vec::new(),
+            data: Vec::new(),
+            memory: vec![MemoryDeclaration::Array {
+                name: "callback".to_owned(),
+                mutable: true,
+                width: MemoryWidth::Ptr,
+                values: vec![MemoryValue::Addr {
+                    target: "main".to_owned(),
+                }],
+            }],
+            labels: vec![crate::ast::Label {
+                external: false,
+                contract: None,
+                name: "main".to_owned(),
+                instructions: vec![Instruction::Print {
+                    parts: vec![crate::ast::PrintPart::Binding("callback".to_owned())],
+                }],
+            }],
+        };
+
+        let lowered = lower_program(&source).unwrap();
+
+        assert!(
+            matches!(
+            &lowered.labels[0].instructions[0],
+            ir::Instruction::Runtime(ir::RuntimeOperation::Print { parts })
+                if matches!(
+                    &parts[0],
+                    ir::PrintPart::FormattedOperand {
+                        format: ir::PrintFormat::Infer,
+                        operand: ir::Operand::Memory { address, width: Some(MemoryWidth::Ptr) },
+                    } if address.first == ir::AddressTerm::Name("callback".to_owned())
+                )
+            ),
+            "memory: {:#?}\nlowered: {:#?}",
+            source.memory,
+            lowered.labels[0].instructions[0]
+        );
+    }
+
+    #[test]
+    fn lowers_parsed_global_pointer_let_print_binding_as_memory_operand() {
+        let tokens = lex_with_spans(
+            r#"
+let mut callback:ptr = addr main
+
+main: {
+  linux.print "inferred ptr={}\n", callback
+}
+"#,
+            SourceId(0),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|token| token.token)
+        .collect();
+        let source = Parser::new(tokens).parse_program().unwrap();
+        let lowered = lower_program(&source).unwrap();
+
+        assert!(matches!(
+            &lowered.labels[0].instructions[0],
+            ir::Instruction::Runtime(ir::RuntimeOperation::Print { parts })
+                if matches!(
+                    &parts[1],
+                    ir::PrintPart::FormattedOperand {
+                        format: ir::PrintFormat::Infer,
+                        operand: ir::Operand::Memory { address, width: Some(MemoryWidth::Ptr) },
+                    } if address.first == ir::AddressTerm::Name("callback".to_owned())
+                )
+        ));
     }
 
     fn program(instructions: Vec<Instruction>) -> Program {
@@ -644,6 +914,7 @@ mod tests {
         let source = program(vec![
             Instruction::StackString {
                 name: "message".to_owned(),
+                mutable: true,
                 value: crate::ast::StringInitializer::Slice {
                     ptr: Operand::AddressOf(crate::ast::Address {
                         first: crate::ast::AddressTerm::Ident("buffer".to_owned()),
@@ -654,6 +925,7 @@ mod tests {
             },
             Instruction::Stack {
                 name: "count".to_owned(),
+                mutable: true,
                 width: MemoryWidth::U64,
                 value: Operand::Immediate(4),
             },

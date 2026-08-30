@@ -1,7 +1,7 @@
-mem flag:u64 = 0
+let mut flag:u64 = 0
 
 export check_flag: {
-  jmp .done if [flag]:u64 == 0
+  jmp .done if flag == 0
   ret
 
 .done:

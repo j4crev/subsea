@@ -40,11 +40,13 @@ pub enum MemoryDeclaration {
     },
     Scalar {
         name: String,
+        mutable: bool,
         width: MemoryWidth,
         value: i128,
     },
     FloatScalar {
         name: String,
+        mutable: bool,
         width: MemoryWidth,
         value: String,
     },
@@ -55,11 +57,13 @@ pub enum MemoryDeclaration {
     },
     Array {
         name: String,
+        mutable: bool,
         width: MemoryWidth,
         values: Vec<MemoryValue>,
     },
     Repeat {
         name: String,
+        mutable: bool,
         width: MemoryWidth,
         count: usize,
         value: MemoryValue,
@@ -146,6 +150,7 @@ pub enum Instruction {
     Ret,
     Stack {
         name: String,
+        mutable: bool,
         width: MemoryWidth,
         value: Operand,
     },
@@ -154,6 +159,11 @@ pub enum Instruction {
         count: usize,
     },
     StackString {
+        name: String,
+        mutable: bool,
+        value: StringInitializer,
+    },
+    StackStringAssign {
         name: String,
         value: StringInitializer,
     },
@@ -229,6 +239,13 @@ impl Instruction {
             Instruction::Stack { value, .. } => visit(value),
             Instruction::StackBuffer { .. } => {}
             Instruction::StackString {
+                value: StringInitializer::Slice { ptr, len },
+                ..
+            } => {
+                visit(ptr);
+                visit(len);
+            }
+            Instruction::StackStringAssign {
                 value: StringInitializer::Slice { ptr, len },
                 ..
             } => {
