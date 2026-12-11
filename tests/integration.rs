@@ -70,7 +70,8 @@ fn annotated_aarch64_assembly_uses_aarch64_comments() {
     let assembly = String::from_utf8_lossy(&output.stdout);
     assert!(assembly.contains("// /"));
     assert!(assembly.contains("// x0 = 2"));
-    assert!(assembly.contains("// compiler-generated: function prologue"));
+    assert!(assembly.contains("// compiler-generated: static data and text setup"));
+    assert!(!assembly.contains("// compiler-generated: function prologue"));
     assert!(!assembly.contains("# x0 = 2"));
 }
 
@@ -1669,6 +1670,28 @@ fn run_removes_its_build_directory() {
         .output()
         .expect("failed to start subsea");
     let after = build_dirs();
+
+    assert!(output.status.success());
+    assert_eq!(before, after);
+}
+
+#[test]
+fn build_removes_its_build_directory() {
+    let _guard = CLI_LOCK.lock().unwrap();
+    let before = build_dirs();
+    let output_path =
+        std::env::temp_dir().join(format!("subsea-test-clean-build-{}", std::process::id()));
+    let output = Command::new(env!("CARGO_BIN_EXE_subsea"))
+        .args([
+            "build",
+            "-o",
+            output_path.to_str().unwrap(),
+            "tests/fixtures/main.ss",
+        ])
+        .output()
+        .expect("failed to start subsea");
+    let after = build_dirs();
+    let _ = std::fs::remove_file(&output_path);
 
     assert!(output.status.success());
     assert_eq!(before, after);

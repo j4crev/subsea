@@ -37,6 +37,7 @@ pub struct FreestandingLinkOptions<'a> {
     pub linker_script: &'a Path,
     pub link_inputs: &'a [PathBuf],
     pub output_format: FreestandingOutputFormat,
+    pub assembler: &'a str,
     pub linker: &'a str,
 }
 
@@ -51,8 +52,9 @@ pub fn build_executable_for_target(
     target: Target,
     output_path: Option<&Path>,
     link_inputs: &[PathBuf],
+    assembler: &str,
 ) -> Result<BuildOutput, String> {
-    build_executable_for_target_impl(asm, target, output_path, link_inputs, false)
+    build_executable_for_target_impl(asm, target, output_path, link_inputs, assembler, false)
 }
 
 pub fn build_run_executable(
@@ -60,7 +62,14 @@ pub fn build_run_executable(
     target: Target,
     link_inputs: &[PathBuf],
 ) -> Result<BuildOutput, String> {
-    build_executable_for_target_impl(asm, target, None, link_inputs, true)
+    build_executable_for_target_impl(
+        asm,
+        target,
+        None,
+        link_inputs,
+        target.spec().assembler,
+        true,
+    )
 }
 
 fn build_executable_for_target_impl(
@@ -68,6 +77,7 @@ fn build_executable_for_target_impl(
     target: Target,
     output_path: Option<&Path>,
     link_inputs: &[PathBuf],
+    assembler: &str,
     output_in_workspace: bool,
 ) -> Result<BuildOutput, String> {
     let toolchain = target.spec();
@@ -96,12 +106,12 @@ fn build_executable_for_target_impl(
 
     let assemble_started = Instant::now();
     run_command(
-        Command::new(toolchain.assembler)
+        Command::new(assembler)
             .arg(&asm_path)
             .arg("-o")
             .arg(&object_path),
         "assembler",
-        toolchain.assembler,
+        assembler,
     )?;
     let assemble = assemble_started.elapsed();
 
@@ -121,7 +131,9 @@ fn build_executable_for_target_impl(
     if let Some(staged_output) = staged_output.as_mut() {
         staged_output.publish()?;
     }
-    workspace.retain();
+    if output_in_workspace {
+        workspace.retain();
+    }
 
     Ok(BuildOutput {
         build_dir,
@@ -140,8 +152,9 @@ pub fn build_object_for_target(
     asm: &str,
     target: Target,
     output_path: &Path,
+    assembler: &str,
 ) -> Result<BuildOutput, String> {
-    let assembled = assemble_to_output_object(asm, target, output_path)?;
+    let assembled = assemble_to_output_object(asm, target, output_path, assembler)?;
 
     Ok(BuildOutput {
         build_dir: assembled.build_dir,
@@ -160,6 +173,7 @@ pub fn build_archive_for_target(
     asm: &str,
     target: Target,
     output_path: &Path,
+    assembler: &str,
 ) -> Result<BuildOutput, String> {
     let toolchain = target.spec();
     let workspace = BuildWorkspace::create()?;
@@ -174,12 +188,12 @@ pub fn build_archive_for_target(
 
     let assemble_started = Instant::now();
     run_command(
-        Command::new(toolchain.assembler)
+        Command::new(assembler)
             .arg(&asm_path)
             .arg("-o")
             .arg(&object_path),
         "assembler",
-        toolchain.assembler,
+        assembler,
     )?;
     let assemble = assemble_started.elapsed();
 
@@ -195,7 +209,6 @@ pub fn build_archive_for_target(
     let archive = archive_started.elapsed();
 
     staged_output.publish()?;
-    workspace.retain();
 
     Ok(BuildOutput {
         build_dir,
@@ -232,12 +245,12 @@ pub fn build_freestanding_executable(
 
     let assemble_started = Instant::now();
     run_command(
-        Command::new(toolchain.assembler)
+        Command::new(options.assembler)
             .arg(&asm_path)
             .arg("-o")
             .arg(&object_path),
         "assembler",
-        toolchain.assembler,
+        options.assembler,
     )?;
     let assemble = assemble_started.elapsed();
 
@@ -277,7 +290,6 @@ pub fn build_freestanding_executable(
     };
 
     staged_output.publish()?;
-    workspace.retain();
 
     Ok(BuildOutput {
         build_dir,
@@ -303,10 +315,10 @@ struct AssembledObject {
 
 fn assemble_to_output_object(
     asm: &str,
-    target: Target,
+    _target: Target,
     object_path: &Path,
+    assembler: &str,
 ) -> Result<AssembledObject, String> {
-    let toolchain = target.spec();
     let workspace = BuildWorkspace::create()?;
     let build_dir = workspace.path().to_path_buf();
 
@@ -320,17 +332,16 @@ fn assemble_to_output_object(
 
     let assemble_started = Instant::now();
     run_command(
-        Command::new(toolchain.assembler)
+        Command::new(assembler)
             .arg(&asm_path)
             .arg("-o")
             .arg(staged_output.path()),
         "assembler",
-        toolchain.assembler,
+        assembler,
     )?;
     let assemble = assemble_started.elapsed();
 
     staged_output.publish()?;
-    workspace.retain();
 
     Ok(AssembledObject {
         build_dir,

@@ -67,6 +67,12 @@ pub(crate) fn float_width_bits(name: &str) -> Option<&'static [u8]> {
 }
 
 fn parse_index(index: &[u8]) -> Option<u8> {
+    if index.is_empty() || (index.len() > 1 && index[0] == b'0') {
+        return None;
+    }
+    if !index.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
     std::str::from_utf8(index).ok()?.parse().ok()
 }
 
@@ -76,7 +82,7 @@ mod tests {
 
     #[test]
     fn malformed_and_non_ascii_names_are_not_registers() {
-        for name in ["", "x", "x31", "v32", "é", "xé", "é0"] {
+        for name in ["", "x", "x31", "v32", "x00", "x01", "v00", "é", "xé", "é0"] {
             assert!(!is_register(name), "{name:?}");
             assert!(!is_vector(name), "{name:?}");
         }

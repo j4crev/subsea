@@ -74,14 +74,23 @@ impl AnnotationCollector {
     }
 
     pub(crate) fn apply(mut self, asm: &mut String) {
-        if !self.enabled {
+        if !self.enabled || self.events.is_empty() {
             return;
         }
         self.events
             .sort_by_key(|(offset, order, _)| (*offset, *order));
-        for (offset, _, text) in self.events.into_iter().rev() {
-            asm.insert_str(offset, &text);
+        let extra: usize = self.events.iter().map(|(_, _, text)| text.len()).sum();
+        let mut out = String::with_capacity(asm.len() + extra);
+        let mut cursor = 0;
+        for (offset, _, text) in self.events {
+            if offset > cursor {
+                out.push_str(&asm[cursor..offset]);
+                cursor = offset;
+            }
+            out.push_str(&text);
         }
+        out.push_str(&asm[cursor..]);
+        *asm = out;
     }
 
     fn source_span(&mut self, asm: &str, comment: &str, origins: &ProgramOrigins, span: Span) {
@@ -96,11 +105,7 @@ impl AnnotationCollector {
         while end > start && !file.text.is_char_boundary(end) {
             end -= 1;
         }
-        let line = file.text[..start]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count()
-            + 1;
+        let line = file.line_number(start);
         let mut text = format!("{comment} {}:{}\n", file.name, line);
         for source_line in file.text[start..end].lines() {
             text.push_str(comment);
@@ -372,10 +377,26 @@ fn aarch64_spec(
         pointer_width: 64,
         pointer_alignment: 8,
         linker_emulation: "aarch64elf",
-        assembler: "aarch64-linux-gnu-as",
-        archiver: "aarch64-linux-gnu-ar",
-        linker: "aarch64-linux-gnu-ld",
-        objcopy: "aarch64-linux-gnu-objcopy",
+        assembler: if cfg!(target_arch = "aarch64") {
+            "as"
+        } else {
+            "aarch64-linux-gnu-as"
+        },
+        archiver: if cfg!(target_arch = "aarch64") {
+            "ar"
+        } else {
+            "aarch64-linux-gnu-ar"
+        },
+        linker: if cfg!(target_arch = "aarch64") {
+            "ld"
+        } else {
+            "aarch64-linux-gnu-ld"
+        },
+        objcopy: if cfg!(target_arch = "aarch64") {
+            "objcopy"
+        } else {
+            "aarch64-linux-gnu-objcopy"
+        },
         stack_alignment: 16,
         stack_pointer: "sp",
         frame_pointer: "x29",
@@ -390,9 +411,12 @@ fn aarch64_spec(
         caller_saved_registers: &[
             "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13",
             "x14", "x15", "x16", "x17", "x18", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+            "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+            "v28", "v29", "v30", "v31",
         ],
         callee_saved_registers: &[
-            "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28",
+            "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29", "x30",
+            "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15",
         ],
         runtime_operations,
     }

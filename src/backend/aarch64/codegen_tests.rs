@@ -1133,10 +1133,12 @@ fn aarch64_signed_integer_print_has_forward_control_flow_and_min_safe_magnitude(
     let program = signed_integer_print_program();
     let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
 
-    assert!(asm.contains("neg x16, x16\n  mov x21, #1\n  b .L.__subsea.aarch64.print_loop_"));
-    assert!(asm.contains("cbz x21, .L.__subsea.aarch64.print_sign_done_"));
+    assert!(asm.contains("bl .L.__subsea.aarch64.print_i64\n"));
+    assert!(asm.contains("neg x16, x16\n  mov x21, #1\n  b .L.__subsea.aarch64.print_i64_loop"));
+    assert!(asm.contains("cbz x21, .L.__subsea.aarch64.print_i64_sign_done"));
     assert!(asm.contains("mov w20, #45\n  strb w20, [x17, #-1]!"));
-    assert!(!asm.contains("bl .L.__subsea.aarch64.print_loop_"));
+    assert!(!asm.contains("bl .L.__subsea.aarch64.print_i64_loop"));
+    assert!(!asm.contains(".section .bss"));
     assert!(asm.contains("udiv x19, x16, x18"));
 }
 
@@ -2201,4 +2203,178 @@ fn aarch64_rejects_mixed_float_register_widths() {
         error.message,
         "AArch64 backend does not support floating-point destination register yet"
     );
+}
+
+#[test]
+fn aarch64_signed_sqrt_branches_over_trap_and_extends_narrow_width() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout { slots: Vec::new() },
+            instructions: vec![
+                crate::ir::Instruction::Assign {
+                    dst: crate::ir::Operand::TargetRegister("w0".to_owned()),
+                    value: crate::ir::Value::IntrinsicCall {
+                        op: crate::ast::IntrinsicOp::Sqrt,
+                        width: crate::ast::MemoryWidth::I8,
+                        args: vec![crate::ir::Operand::TargetRegister("w1".to_owned())],
+                    },
+                },
+                crate::ir::Instruction::Exit { code: 0 },
+            ],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+
+    assert!(asm.contains("sxtb w16, w16\n"));
+    assert!(asm.contains("b .L.__subsea.aarch64.sqrt_after_negative_"));
+    assert!(asm.contains("brk #0\n.L.__subsea.aarch64.sqrt_after_negative_"));
+}
+
+#[test]
+fn aarch64_hex_print_uses_valid_csel_and_empty_string_emits_byte_zero() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout { slots: Vec::new() },
+            instructions: vec![
+                crate::ir::Instruction::Runtime(crate::ir::RuntimeOperation::Print {
+                    parts: vec![
+                        crate::ir::PrintPart::Literal(String::new()),
+                        crate::ir::PrintPart::FormattedOperand {
+                            format: crate::ir::PrintFormat::Hex,
+                            operand: crate::ir::Operand::TargetRegister("x0".to_owned()),
+                        },
+                    ],
+                }),
+                crate::ir::Instruction::Exit { code: 0 },
+            ],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+
+    assert!(!asm.contains("add x20, x20, #39, ge"));
+    assert!(asm.contains("csel x20, x19, x20, ge\n"));
+    assert!(asm.contains(".byte 0\n"));
+}
+
+#[test]
+fn aarch64_aligns_stack_slots_after_odd_buffer_and_handles_large_frame() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![crate::ir::Label {
+            external: false,
+            contract: None,
+            name: "main".to_owned(),
+            stack: crate::ir::StackLayout {
+                slots: vec![
+                    crate::ir::StackSlot::Buffer {
+                        name: "big".to_owned(),
+                        count: 4099,
+                    },
+                    crate::ir::StackSlot::Scalar {
+                        name: "val".to_owned(),
+                        width: crate::ast::MemoryWidth::U64,
+                    },
+                ],
+            },
+            instructions: vec![
+                crate::ir::Instruction::StackBuffer {
+                    name: "big".to_owned(),
+                    count: 4099,
+                },
+                crate::ir::Instruction::Stack {
+                    name: "val".to_owned(),
+                    width: crate::ast::MemoryWidth::U64,
+                    value: crate::ir::Operand::Immediate(7),
+                },
+                crate::ir::Instruction::Exit { code: 0 },
+            ],
+        }],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+
+    // Frame > 4095 uses mov x16 + sub sp, sp, x16
+    assert!(asm.contains("  mov x16, #4160\n  sub sp, sp, x16\n"));
+    // Scalar offset after 48 + 4099 = 4147 rounds up to 4152 (multiple of 8)
+    assert!(asm.contains("[x29, #4152]") || asm.contains("#4152"));
+}
+
+#[test]
+fn aarch64_leaf_function_omits_frame_and_power_uses_binary_exponentiation() {
+    let program = crate::ir::Program {
+        entry: "main".to_owned(),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            crate::ir::Label {
+                external: false,
+                contract: None,
+                name: "main".to_owned(),
+                stack: crate::ir::StackLayout { slots: Vec::new() },
+                instructions: vec![
+                    crate::ir::Instruction::Assign {
+                        dst: crate::ir::Operand::TargetRegister("x0".to_owned()),
+                        value: crate::ir::Value::Expression {
+                            op: crate::ast::ExprOp::Power,
+                            lhs: Box::new(crate::ir::Value::Operand(
+                                crate::ir::Operand::TargetRegister("x1".to_owned()),
+                            )),
+                            rhs: Box::new(crate::ir::Value::Operand(
+                                crate::ir::Operand::TargetRegister("x2".to_owned()),
+                            )),
+                        },
+                    },
+                    crate::ir::Instruction::Exit { code: 0 },
+                ],
+            },
+            crate::ir::Label {
+                external: false,
+                contract: None,
+                name: "square".to_owned(),
+                stack: crate::ir::StackLayout { slots: Vec::new() },
+                instructions: vec![
+                    crate::ir::Instruction::Assign {
+                        dst: crate::ir::Operand::TargetRegister("x0".to_owned()),
+                        value: crate::ir::Value::Expression {
+                            op: crate::ast::ExprOp::Power,
+                            lhs: Box::new(crate::ir::Value::Operand(
+                                crate::ir::Operand::TargetRegister("x0".to_owned()),
+                            )),
+                            rhs: Box::new(crate::ir::Value::Operand(
+                                crate::ir::Operand::Immediate(2),
+                            )),
+                        },
+                    },
+                    crate::ir::Instruction::Ret,
+                ],
+            },
+        ],
+    };
+
+    let asm = super::emit_for_target_with_entry(&program, Target::AArch64Linux, "_start").unwrap();
+
+    // Leaf functions omit frame prologue/epilogue completely
+    assert!(!asm.contains("stp x29, x30"));
+    assert!(!asm.contains("ldp x29, x30"));
+    // General power uses O(log e) squaring + right shift
+    assert!(asm.contains("tbz x17, #0, "));
+    assert!(asm.contains("lsr x17, x17, #1"));
+    // Constant exponent 2 specializes to a single multiply
+    assert!(asm.contains("square:\n  mov x16, x0\n  mul x0, x16, x16\n  ret\n"));
 }

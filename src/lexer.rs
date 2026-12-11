@@ -1,63 +1,161 @@
 use crate::diagnostic::{Diagnostic, SourceId, Span};
 use crate::grammar::Token;
+#[cfg(test)]
 use std::iter::Peekable;
 use std::str::Chars;
 
+trait CharStream {
+    fn peek(&mut self) -> Option<char>;
+    fn peek_second(&mut self) -> Option<char>;
+    fn next_char(&mut self) -> Option<char>;
+}
+
+#[cfg(test)]
+impl CharStream for Peekable<Chars<'_>> {
+    fn peek(&mut self) -> Option<char> {
+        Peekable::peek(self).copied()
+    }
+
+    fn peek_second(&mut self) -> Option<char> {
+        let mut clone = self.clone();
+        clone.next();
+        clone.next()
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        self.next()
+    }
+}
+
+impl CharStream for Chars<'_> {
+    fn peek(&mut self) -> Option<char> {
+        self.clone().next()
+    }
+
+    fn peek_second(&mut self) -> Option<char> {
+        let mut clone = self.clone();
+        clone.next();
+        clone.next()
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        self.next()
+    }
+}
+
+#[cfg(test)]
 pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, String> {
+    skip_ignored(chars)?;
+    lex_token(chars)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpannedToken {
+    pub token: Token,
+    pub span: Span,
+}
+
+pub fn lex_with_spans(source: &str, source_id: SourceId) -> Result<Vec<SpannedToken>, Diagnostic> {
+    let mut tokens = Vec::new();
+    let total_len = source.len();
+    let mut chars = source.chars();
+
+    loop {
+        skip_whitespace(&mut chars);
+        let skip_start = total_len - chars.as_str().len();
+        if let Err(error) = skip_ignored(&mut chars) {
+            return Err(Diagnostic::new(error).at(Span::new(
+                source_id,
+                skip_start,
+                (skip_start + 2).min(total_len),
+            )));
+        }
+
+        let token_start = total_len - chars.as_str().len();
+        if chars.as_str().is_empty() {
+            break;
+        }
+
+        let token = lex_token(&mut chars).map_err(|error| {
+            let token_end = (total_len - chars.as_str().len())
+                .max((token_start + 1).min(total_len));
+            Diagnostic::new(error).at(Span::new(source_id, token_start, token_end))
+        })?;
+        let token_end = total_len - chars.as_str().len();
+
+        if let Some(token) = token {
+            tokens.push(SpannedToken {
+                token,
+                span: Span::new(source_id, token_start, token_end),
+            });
+        }
+    }
+
+    Ok(tokens)
+}
+
+fn skip_whitespace(chars: &mut impl CharStream) {
+    while let Some(c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next_char();
+        } else {
+            break;
+        }
+    }
+}
+
+fn skip_ignored(chars: &mut impl CharStream) -> Result<(), String> {
     loop {
         match chars.peek() {
             Some(c) if c.is_whitespace() => {
-                chars.next();
+                chars.next_char();
             }
-            Some('/') => {
-                let mut clone = chars.clone();
-                clone.next();
+            Some('/') => match chars.peek_second() {
+                Some('/') => {
+                    chars.next_char();
+                    chars.next_char();
 
-                match clone.peek() {
-                    Some('/') => {
-                        // skip single-line comments
-                        chars.next(); // /
-                        chars.next(); // /
-
-                        while let Some(&next_char) = chars.peek() {
-                            if next_char == '\n' {
-                                break;
-                            }
-                            chars.next();
+                    while let Some(next_char) = chars.peek() {
+                        if next_char == '\n' {
+                            break;
                         }
+                        chars.next_char();
                     }
-                    Some('*') => {
-                        // skip multi-line comments
-                        chars.next(); // /
-                        chars.next(); // *
-
-                        let mut prev_was_star = false;
-                        let mut closed = false;
-
-                        for next_char in chars.by_ref() {
-                            if prev_was_star && next_char == '/' {
-                                closed = true;
-                                break;
-                            }
-
-                            prev_was_star = next_char == '*';
-                        }
-
-                        if !closed {
-                            return Err(String::from("Unterminated multiline comment"));
-                        }
-                    }
-                    _ => break,
                 }
-            }
+                Some('*') => {
+                    chars.next_char();
+                    chars.next_char();
+
+                    let mut prev_was_star = false;
+                    let mut closed = false;
+
+                    while let Some(next_char) = chars.next_char() {
+                        if prev_was_star && next_char == '/' {
+                            closed = true;
+                            break;
+                        }
+
+                        prev_was_star = next_char == '*';
+                    }
+
+                    if !closed {
+                        return Err(String::from("Unterminated multiline comment"));
+                    }
+                }
+                _ => break,
+            },
             _ => break,
         }
     }
 
-    let char = chars.next();
+    Ok(())
+}
+
+fn lex_token(chars: &mut impl CharStream) -> Result<Option<Token>, String> {
+    let char = chars.next_char();
     let token = match char {
         Some('.') => match chars.peek() {
-            Some(&c) if is_ident_start(c) => Some(Token::LocalIdent(lex_ident(chars))),
+            Some(c) if is_ident_start(c) => Some(Token::LocalIdent(lex_ident(chars))),
             _ => return Err(String::from("Expected local identifier after '.'")),
         },
         Some('&') => Some(Token::Ampersand),
@@ -68,8 +166,8 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
         Some('+') => Some(Token::Plus),
         Some('-') => Some(Token::Minus),
         Some('*') => {
-            if chars.peek() == Some(&'*') {
-                chars.next();
+            if chars.peek() == Some('*') {
+                chars.next_char();
                 Some(Token::DoubleStar)
             } else {
                 Some(Token::Star)
@@ -77,38 +175,38 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
         }
         Some('/') => Some(Token::Slash),
         Some('=') => {
-            if chars.peek() == Some(&'=') {
-                chars.next();
+            if chars.peek() == Some('=') {
+                chars.next_char();
                 Some(Token::EqualsEquals)
             } else {
                 Some(Token::Equals)
             }
         }
         Some('!') => {
-            if chars.peek() == Some(&'=') {
-                chars.next();
+            if chars.peek() == Some('=') {
+                chars.next_char();
                 Some(Token::NotEquals)
             } else {
                 return Err(String::from("Expected '=' after '!'"));
             }
         }
         Some('<') => {
-            if chars.peek() == Some(&'<') {
-                chars.next();
+            if chars.peek() == Some('<') {
+                chars.next_char();
                 Some(Token::ShiftLeft)
-            } else if chars.peek() == Some(&'=') {
-                chars.next();
+            } else if chars.peek() == Some('=') {
+                chars.next_char();
                 Some(Token::LessEquals)
             } else {
                 Some(Token::Less)
             }
         }
         Some('>') => {
-            if chars.peek() == Some(&'>') {
-                chars.next();
+            if chars.peek() == Some('>') {
+                chars.next_char();
                 Some(Token::ShiftRight)
-            } else if chars.peek() == Some(&'=') {
-                chars.next();
+            } else if chars.peek() == Some('=') {
+                chars.next_char();
                 Some(Token::GreaterEquals)
             } else {
                 Some(Token::Greater)
@@ -121,8 +219,8 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
         Some('[') => Some(Token::LBracket),
         Some(']') => Some(Token::RBracket),
         Some(':') => {
-            if chars.peek() == Some(&':') {
-                chars.next();
+            if chars.peek() == Some(':') {
+                chars.next_char();
                 Some(Token::DoubleColon)
             } else {
                 Some(Token::Colon)
@@ -131,7 +229,7 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
         Some(',') => Some(Token::Comma),
         Some('`') => {
             let mut value = String::new();
-            for next_char in chars.by_ref() {
+            while let Some(next_char) = chars.next_char() {
                 if next_char == '`' {
                     return Ok(Some(Token::RawText(value)));
                 }
@@ -143,10 +241,10 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
         }
         Some('"') => {
             let mut value = String::new();
-            while let Some(next_char) = chars.next() {
+            while let Some(next_char) = chars.next_char() {
                 match next_char {
                     '"' => return Ok(Some(Token::Text(value))),
-                    '\\' => match chars.next() {
+                    '\\' => match chars.next_char() {
                         Some('n') => value.push('\n'),
                         Some('t') => value.push('\t'),
                         Some('"') => value.push('"'),
@@ -235,73 +333,6 @@ pub fn get_next_token(chars: &mut Peekable<Chars>) -> Result<Option<Token>, Stri
     Ok(token)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpannedToken {
-    pub token: Token,
-    pub span: Span,
-}
-
-pub fn lex_with_spans(source: &str, source_id: SourceId) -> Result<Vec<SpannedToken>, Diagnostic> {
-    let mut offset = 0;
-    let mut tokens = Vec::new();
-
-    while offset < source.len() {
-        let slice = &source[offset..];
-        let leading_ignored = leading_ignored_len(slice);
-        let mut chars = slice.chars().peekable();
-        let token = get_next_token(&mut chars).map_err(|error| {
-            Diagnostic::new(error).at(Span::new(source_id, offset, (offset + 1).min(source.len())))
-        })?;
-
-        let remaining: usize = chars.clone().map(char::len_utf8).sum();
-        let consumed = slice.len().saturating_sub(remaining);
-        if consumed == 0 {
-            break;
-        }
-        offset += consumed;
-
-        if let Some(token) = token {
-            tokens.push(SpannedToken {
-                token,
-                span: Span::new(source_id, offset - consumed + leading_ignored, offset),
-            });
-        }
-    }
-
-    Ok(tokens)
-}
-
-fn leading_ignored_len(source: &str) -> usize {
-    let mut offset = 0;
-
-    loop {
-        while let Some(character) = source[offset..].chars().next() {
-            if !character.is_whitespace() {
-                break;
-            }
-            offset += character.len_utf8();
-        }
-
-        let remaining = &source[offset..];
-        if remaining.starts_with("//") {
-            offset += remaining.find('\n').unwrap_or(remaining.len());
-        } else if remaining.starts_with("/*") {
-            let Some(end) = remaining.find("*/") else {
-                return source.len();
-            };
-            offset += end + 2;
-        } else {
-            break;
-        }
-
-        if offset >= source.len() {
-            break;
-        }
-    }
-
-    offset
-}
-
 fn is_ident_start(c: char) -> bool {
     c == '_' || c.is_ascii_alphabetic()
 }
@@ -310,17 +341,17 @@ fn is_ident_continue(c: char) -> bool {
     c == '_' || c.is_ascii_alphanumeric()
 }
 
-fn lex_ident(chars: &mut Peekable<Chars<'_>>) -> String {
-    let first = chars.next().unwrap();
+fn lex_ident(chars: &mut impl CharStream) -> String {
+    let first = chars.next_char().unwrap();
     lex_ident_after(first, chars)
 }
 
-fn lex_ident_after(first: char, chars: &mut Peekable<Chars<'_>>) -> String {
+fn lex_ident_after(first: char, chars: &mut impl CharStream) -> String {
     let mut value = String::from(first);
 
-    while let Some(&next_char) = chars.peek() {
+    while let Some(next_char) = chars.peek() {
         if is_ident_continue(next_char) {
-            value.push(chars.next().unwrap());
+            value.push(chars.next_char().unwrap());
         } else {
             break;
         }
@@ -330,7 +361,7 @@ fn lex_ident_after(first: char, chars: &mut Peekable<Chars<'_>>) -> String {
 }
 
 fn prefixed_integer_operator(
-    chars: &mut Peekable<Chars<'_>>,
+    chars: &mut impl CharStream,
     less: Token,
     less_equals: Token,
     greater: Token,
@@ -341,11 +372,9 @@ fn prefixed_integer_operator(
 ) -> Option<Token> {
     match chars.peek() {
         Some('>') if matches!(greater, Token::IGreater) => {
-            let mut clone = chars.clone();
-            clone.next();
-            if clone.peek() == Some(&'>') {
-                chars.next();
-                chars.next();
+            if chars.peek_second() == Some('>') {
+                chars.next_char();
+                chars.next_char();
                 Some(Token::IShiftRight)
             } else {
                 Some(prefixed_comparison(chars, greater, greater_equals))
@@ -354,25 +383,25 @@ fn prefixed_integer_operator(
         Some('<') => Some(prefixed_comparison(chars, less, less_equals)),
         Some('>') => Some(prefixed_comparison(chars, greater, greater_equals)),
         Some('*') => {
-            chars.next();
+            chars.next_char();
             Some(star)
         }
         Some('/') => {
-            chars.next();
+            chars.next_char();
             Some(slash)
         }
         Some('%') => {
-            chars.next();
+            chars.next_char();
             Some(percent)
         }
         _ => None,
     }
 }
 
-fn prefixed_comparison(chars: &mut Peekable<Chars<'_>>, plain: Token, equals: Token) -> Token {
-    chars.next();
-    if chars.peek() == Some(&'=') {
-        chars.next();
+fn prefixed_comparison(chars: &mut impl CharStream, plain: Token, equals: Token) -> Token {
+    chars.next_char();
+    if chars.peek() == Some('=') {
+        chars.next_char();
         equals
     } else {
         plain
@@ -386,7 +415,7 @@ enum MemoryWidthTokens {
 }
 
 fn prefixed_float_operator(
-    chars: &mut Peekable<Chars<'_>>,
+    chars: &mut impl CharStream,
     width: MemoryWidthTokens,
 ) -> Option<Token> {
     let token = match (width, chars.peek()) {
@@ -437,25 +466,25 @@ fn prefixed_float_operator(
         _ => return None,
     };
 
-    chars.next();
+    chars.next_char();
     Some(token)
 }
 
-fn prefixed_equals(chars: &mut Peekable<Chars<'_>>, token: Token) -> Option<Token> {
-    chars.next();
-    if chars.peek() == Some(&'=') {
-        chars.next();
+fn prefixed_equals(chars: &mut impl CharStream, token: Token) -> Option<Token> {
+    if chars.peek_second() == Some('=') {
+        chars.next_char();
+        chars.next_char();
         Some(token)
     } else {
         None
     }
 }
 
-fn lex_number(first: char, chars: &mut Peekable<Chars<'_>>) -> Result<Token, String> {
+fn lex_number(first: char, chars: &mut impl CharStream) -> Result<Token, String> {
     let mut num_str = String::from(first);
 
     if first == '0' && matches!(chars.peek(), Some('x' | 'X' | 'b' | 'B')) {
-        let prefix = chars.next().unwrap();
+        let prefix = chars.next_char().unwrap();
         num_str.push(prefix);
         let radix_name = match prefix {
             'x' | 'X' => "hexadecimal",
@@ -464,14 +493,14 @@ fn lex_number(first: char, chars: &mut Peekable<Chars<'_>>) -> Result<Token, Str
         };
 
         let mut has_digits = false;
-        while let Some(&c) = chars.peek() {
+        while let Some(c) = chars.peek() {
             if match prefix {
                 'x' | 'X' => c.is_ascii_hexdigit(),
                 'b' | 'B' => matches!(c, '0' | '1'),
                 _ => unreachable!(),
             } {
                 has_digits = true;
-                num_str.push(chars.next().unwrap());
+                num_str.push(chars.next_char().unwrap());
             } else {
                 break;
             }
@@ -484,31 +513,26 @@ fn lex_number(first: char, chars: &mut Peekable<Chars<'_>>) -> Result<Token, Str
         return Ok(Token::NumberLiteral(num_str));
     }
 
-    while let Some(&c) = chars.peek() {
+    while let Some(c) = chars.peek() {
         if c.is_ascii_digit() {
-            num_str.push(chars.next().unwrap());
+            num_str.push(chars.next_char().unwrap());
         } else {
             break;
         }
     }
 
-    if let Some(&'.') = chars.peek() {
-        let mut clone = chars.clone();
-        clone.next();
+    if chars.peek() == Some('.') && chars.peek_second().is_some_and(|next| next.is_ascii_digit()) {
+        num_str.push(chars.next_char().unwrap());
 
-        if clone.peek().is_some_and(|next| next.is_ascii_digit()) {
-            num_str.push(chars.next().unwrap());
-
-            while let Some(&c) = chars.peek() {
-                if c.is_ascii_digit() {
-                    num_str.push(chars.next().unwrap());
-                } else {
-                    break;
-                }
+        while let Some(c) = chars.peek() {
+            if c.is_ascii_digit() {
+                num_str.push(chars.next_char().unwrap());
+            } else {
+                break;
             }
-
-            return Ok(Token::FloatLiteral(num_str));
         }
+
+        return Ok(Token::FloatLiteral(num_str));
     }
 
     Ok(Token::NumberLiteral(num_str))

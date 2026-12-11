@@ -101,6 +101,24 @@ impl Span {
 pub struct SourceFile {
     pub name: String,
     pub text: String,
+    line_starts: Vec<usize>,
+}
+
+impl SourceFile {
+    pub fn line_number(&self, offset: usize) -> usize {
+        let clamped = offset.min(self.text.len());
+        self.line_starts.partition_point(|&start| start <= clamped)
+    }
+}
+
+fn compute_line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (idx, byte) in text.bytes().enumerate() {
+        if byte == b'\n' {
+            starts.push(idx + 1);
+        }
+    }
+    starts
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,9 +129,12 @@ pub struct SourceMap {
 impl SourceMap {
     pub fn add(&mut self, name: impl Into<String>, text: impl Into<String>) -> SourceId {
         let id = SourceId(self.files.len());
+        let text = text.into();
+        let line_starts = compute_line_starts(&text);
         self.files.push(SourceFile {
             name: name.into(),
-            text: text.into(),
+            text,
+            line_starts,
         });
         id
     }
@@ -170,11 +191,7 @@ impl Diagnostic {
         let line_end = file.text[start..]
             .find('\n')
             .map_or(file.text.len(), |index| start + index);
-        let line_number = file.text[..line_start]
-            .bytes()
-            .filter(|&byte| byte == b'\n')
-            .count()
-            + 1;
+        let line_number = file.line_number(line_start);
         let column = file.text[line_start..start].chars().count() + 1;
         let source_line = &file.text[line_start..line_end];
         let mut marker_end = span.end.min(line_end).max(start);

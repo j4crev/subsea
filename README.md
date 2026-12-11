@@ -7,7 +7,7 @@ Subsea is a machine-oriented language with readable syntax and direct access to 
 Stable `x86` builds require GNU `as` and `ld` at runtime.
 
 ```sh
-version=0.3.0
+version=0.4.0
 asset="subsea-${version}-x86_64-linux.tar.gz"
 base="https://github.com/j4crev/subsea/releases/download/v${version}"
 curl -fLO "$base/$asset"

@@ -718,6 +718,17 @@ impl MemoryWidth {
         matches!(self, Self::F32 | Self::F64)
     }
 
+    pub fn is_signed_integer(self) -> bool {
+        matches!(self, Self::I8 | Self::I16 | Self::I32 | Self::I64)
+    }
+
+    pub fn is_unsigned_integer(self) -> bool {
+        matches!(
+            self,
+            Self::U8 | Self::U16 | Self::U32 | Self::U64 | Self::Ptr
+        )
+    }
+
     pub fn size(self) -> usize {
         match self {
             Self::F32 | Self::I32 | Self::U32 => 4,

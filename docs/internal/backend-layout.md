@@ -11,13 +11,22 @@ Each supported architecture should use the same four module roles:
 ```text
 src/backend/<architecture>/
 ├── mod.rs
-├── codegen.rs
+├── codegen/
+│   ├── mod.rs
+│   ├── data.rs
+│   ├── runtime.rs
+│   ├── expr.rs
+│   ├── intrinsics.rs
+│   └── ... (e.g. control.rs when control-flow lowering warrants its own file)
+├── codegen_tests.rs
 ├── asm.rs
 └── registers.rs
 ```
 
-The files have the same names and responsibilities for every architecture.
-Their implementations remain architecture-specific.
+The top-level module roles (`mod.rs`, `codegen/`, `asm.rs`, `registers.rs`) stay
+consistent across every architecture, while `codegen/` splits lowering policy
+into focused submodules instead of a single monolithic file. Their
+implementations remain architecture-specific.
 
 ## `mod.rs`
 
@@ -31,14 +40,20 @@ Their implementations remain architecture-specific.
 
 It should not contain the main semantic-IR-to-assembly lowering loop.
 
-## `codegen.rs`
+## `codegen/`
 
-`codegen.rs` owns architecture-specific lowering decisions. It should:
+`codegen/` (`codegen/mod.rs` and its submodules) owns architecture-specific
+lowering decisions. It should:
 
-- Consume the shared semantic IR from `crate::ir`.
+- Consume the shared semantic IR from `crate::ir` and shared helpers (such as
+  constant folding and stack-frame layout) from `crate::lower` and
+  `crate::analysis`.
 - Validate target-specific operations that cannot be handled by shared code.
 - Select instructions, registers, calling conventions, stack layouts, and
   runtime sequences.
+- Split concerns across focused submodules (`data.rs`, `runtime.rs`, `expr.rs`,
+  `intrinsics.rs`, and `control.rs` as needed) with `codegen/mod.rs` owning
+  entry points, instruction dispatch, and opcode tables.
 - Call `asm` helpers to produce assembly text.
 - Convert backend failures into `BackendError` values with source context when
   available.
@@ -87,8 +102,8 @@ The architecture modules sit below these shared layers:
 
 ```text
 source AST
-  -> shared validation and lowering
-  -> backend/<architecture>/codegen.rs
+  -> shared validation, analysis, and lowering (src/analysis.rs, src/lower.rs)
+  -> backend/<architecture>/codegen/
   -> backend/<architecture>/asm.rs
   -> assembly text
   -> driver assembler/linker
@@ -104,10 +119,11 @@ own architecture-specific register setup or trap instructions.
 
 ## Tests
 
-Public AST-level code-generation tests belong in `tests/codegen.rs`. Tests for
-private semantic IR, backend dispatch, lowering, or syntax helpers belong as
-unit tests beside the implementation they exercise. Keep CLI, assembler,
-linker, and runtime tests in `tests/integration.rs`.
+Public AST-level code-generation tests belong in `src/internal_tests/codegen.rs`.
+Backend-focused semantic-IR tests live in `src/backend/<architecture>/codegen_tests.rs`,
+and tests for private lowering or syntax helpers live as unit tests beside the
+implementation they exercise. Keep CLI, assembler, linker, and runtime tests in
+`tests/integration.rs`.
 
 ## Visibility
 

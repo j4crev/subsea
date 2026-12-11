@@ -2,6 +2,7 @@ use crate::ast::{
     BitwiseUnaryOp, CompareOp, ExprOp, FloatMathOp, FunctionContract, IntrinsicOp, MathOp,
     MemoryWidth, PairBinaryOp,
 };
+use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Program {
@@ -18,6 +19,18 @@ pub struct Label {
     pub contract: Option<FunctionContract>,
     pub stack: StackLayout,
     pub instructions: Vec<Instruction>,
+}
+
+impl Label {
+    pub fn collect_constants(&self) -> HashMap<String, ConstValue> {
+        self.instructions
+            .iter()
+            .filter_map(|instruction| match instruction {
+                Instruction::Const { name, value } => Some((name.clone(), value.clone())),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -70,6 +83,37 @@ pub enum MemoryDeclaration {
         count: usize,
         value: MemoryValue,
     },
+}
+
+impl MemoryDeclaration {
+    pub fn unwrap_aligned(&self) -> &Self {
+        match self {
+            Self::Aligned { declaration, .. } => declaration.unwrap_aligned(),
+            other => other,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self.unwrap_aligned() {
+            Self::Scalar { name, .. }
+            | Self::FloatScalar { name, .. }
+            | Self::Buffer { name, .. }
+            | Self::Array { name, .. }
+            | Self::Repeat { name, .. } => name,
+            Self::Aligned { .. } => unreachable!(),
+        }
+    }
+
+    pub fn width(&self) -> MemoryWidth {
+        match self.unwrap_aligned() {
+            Self::Scalar { width, .. }
+            | Self::FloatScalar { width, .. }
+            | Self::Buffer { width, .. }
+            | Self::Array { width, .. }
+            | Self::Repeat { width, .. } => *width,
+            Self::Aligned { .. } => unreachable!(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone)]

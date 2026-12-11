@@ -87,6 +87,7 @@ Options:
   -T, --linker-script <PATH>  Link with a script (freestanding targets only)
       --link-input <PATH>     Add an object or archive to the link; repeatable
       --format <FORMAT>       Output format: elf (default), object, archive, or binary
+      --assembler <PROGRAM>   Use PROGRAM to assemble
       --linker <PROGRAM>      Use PROGRAM to link (freestanding targets only)
   -h, --help                  Print help
 
@@ -133,6 +134,7 @@ fn main() {
             linker_script,
             link_inputs,
             output_format,
+            assembler,
             linker,
         }) => {
             let started = Instant::now();
@@ -154,6 +156,7 @@ fn main() {
                     linker_script.as_deref(),
                     &link_inputs,
                     output_format,
+                    &assembler,
                     &linker,
                 )
                 .map(|build| (compilation.timings, build))
@@ -236,6 +239,7 @@ enum CommandLine {
         linker_script: Option<PathBuf>,
         link_inputs: Vec<PathBuf>,
         output_format: BuildOutputFormat,
+        assembler: String,
         linker: String,
     },
     Help(HelpTopic),
@@ -391,6 +395,8 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
     let mut link_inputs = Vec::new();
     let mut output_format = BuildOutputFormat::Elf;
     let mut format_provided = false;
+    let mut assembler = String::from("as");
+    let mut assembler_provided = false;
     let mut linker = String::from("ld");
     let mut linker_provided = false;
     let mut position = 0;
@@ -473,6 +479,21 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
                 output_format = parse_build_output_format(format)?;
                 format_provided = true;
             }
+            "--assembler" => {
+                position += 1;
+
+                let program = args
+                    .get(position)
+                    .ok_or_else(|| String::from("Expected assembler program after --assembler"))?;
+
+                if assembler_provided {
+                    return Err(String::from("Assembler was already provided"));
+                }
+
+                validate_program_name(program, "Assembler")?;
+                assembler = program.clone();
+                assembler_provided = true;
+            }
             "--linker" => {
                 position += 1;
 
@@ -511,6 +532,9 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
     }
 
     let source_path = source_path.ok_or_else(|| String::from("Missing build source path"))?;
+    if !assembler_provided {
+        assembler = target.spec().assembler.to_owned();
+    }
     if !linker_provided {
         linker = target.spec().linker.to_owned();
     }
@@ -536,6 +560,7 @@ fn parse_build_command(args: &[String]) -> Result<CommandLine, String> {
         linker_script,
         link_inputs,
         output_format,
+        assembler,
         linker,
     })
 }
@@ -761,6 +786,7 @@ fn build_output(
     linker_script: Option<&std::path::Path>,
     link_inputs: &[PathBuf],
     output_format: BuildOutputFormat,
+    assembler: &str,
     linker: &str,
 ) -> Result<driver::BuildOutput, String> {
     if output_format == BuildOutputFormat::Object {
@@ -768,7 +794,7 @@ fn build_output(
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(|| std::path::Path::new("target").join("subsea").join("main.o"));
 
-        return build_object_for_target(asm, target, &object_path);
+        return build_object_for_target(asm, target, &object_path, assembler);
     }
 
     if output_format == BuildOutputFormat::Archive {
@@ -776,7 +802,7 @@ fn build_output(
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(|| std::path::Path::new("target").join("subsea").join("main.a"));
 
-        return build_archive_for_target(asm, target, &archive_path);
+        return build_archive_for_target(asm, target, &archive_path, assembler);
     }
 
     if target.is_freestanding() {
@@ -793,6 +819,7 @@ fn build_output(
                     linker_script,
                     link_inputs,
                     output_format: output_format.into(),
+                    assembler,
                     linker,
                 },
             )
@@ -801,10 +828,10 @@ fn build_output(
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_else(|| std::path::Path::new("target").join("subsea").join("main.o"));
 
-            build_object_for_target(asm, target, &object_path)
+            build_object_for_target(asm, target, &object_path, assembler)
         }
     } else {
-        build_executable_for_target(asm, target, output_path, link_inputs)
+        build_executable_for_target(asm, target, output_path, link_inputs, assembler)
     }
 }
 
@@ -1119,5 +1146,18 @@ mod tests {
         ] {
             assert!(parse_cli(args.into_iter().map(String::from).collect()).is_err());
         }
+    }
+
+    #[test]
+    fn build_accepts_custom_assembler() {
+        let args = ["build", "--assembler", "custom-as", "main.ss"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let CommandLine::Build { assembler, .. } = parse_cli(args).unwrap() else {
+            panic!("expected build command");
+        };
+        assert_eq!(assembler, "custom-as");
     }
 }

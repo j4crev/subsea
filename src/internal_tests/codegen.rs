@@ -981,8 +981,9 @@ fn emits_runtime_integer_print() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  mov rax, rax\n"));
-    assert!(asm.contains(".L.__subsea.main.print_1_loop:\n"));
+    assert!(!asm.contains("  mov rax, rax\n"));
+    assert!(asm.contains("  call .L.__subsea.print_i64\n"));
+    assert!(asm.contains(".L.__subsea.print_i64:\n"));
     assert!(asm.contains("  div rbx\n"));
     assert!(asm.contains("  syscall\n"));
 }
@@ -1020,7 +1021,7 @@ fn emits_runtime_signed_narrow_print() {
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
     assert!(asm.contains("  movsx rax, al\n"));
-    assert!(asm.contains("  movsxd rax, ecx\n"));
+    assert!(asm.contains("  movsxd rax, dword ptr [rsp + 32]\n"));
     assert_assembles(&asm);
 }
 
@@ -1042,7 +1043,7 @@ fn emits_runtime_unsigned_narrow_print() {
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
     assert!(asm.contains("  movzx rax, al\n"));
-    assert!(asm.contains("  mov eax, ecx\n"));
+    assert!(asm.contains("  mov eax, dword ptr [rsp + 32]\n"));
     assert_assembles(&asm);
 }
 
@@ -1057,9 +1058,10 @@ fn emits_runtime_hex_print_with_prefix() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  mov rbx, 16\n"));
-    assert!(asm.contains("  mov byte ptr [rsi], 120\n"));
+    assert!(asm.contains("  call .L.__subsea.print_hex\n"));
+    assert!(asm.contains("  shr rax, 4\n"));
     assert!(asm.contains("  mov byte ptr [rsi], 48\n"));
+    assert!(asm.contains("  mov byte ptr [rsi + 1], 120\n"));
     assert_assembles(&asm);
 }
 
@@ -1074,9 +1076,10 @@ fn emits_runtime_binary_print_with_prefix() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  mov rbx, 2\n"));
-    assert!(asm.contains("  mov byte ptr [rsi], 98\n"));
+    assert!(asm.contains("  call .L.__subsea.print_bin\n"));
+    assert!(asm.contains("  shr rax, 1\n"));
     assert!(asm.contains("  mov byte ptr [rsi], 48\n"));
+    assert!(asm.contains("  mov byte ptr [rsi + 1], 98\n"));
     assert_assembles(&asm);
 }
 
@@ -1120,8 +1123,8 @@ fn infers_stack_integer_print_formats() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  jl .L.__subsea.main.print_1_negative\n"));
-    assert!(!asm.contains("  jl .L.__subsea.main.print_2_negative\n"));
+    assert!(asm.contains("  call .L.__subsea.print_i64\n"));
+    assert!(asm.contains("  call .L.__subsea.print_u64\n"));
 }
 
 #[test]
@@ -1154,8 +1157,8 @@ fn infers_pointer_memory_print_format() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  mov rbx, 16\n"));
-    assert!(asm.contains("  mov byte ptr [rsi], 120\n"));
+    assert!(asm.contains("  call .L.__subsea.print_hex\n"));
+    assert!(asm.contains("  mov byte ptr [rsi + 1], 120\n"));
     assert_assembles(&asm);
 }
 
@@ -1191,7 +1194,7 @@ fn generated_print_labels_do_not_collide_with_local_labels() {
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
     assert!(asm.contains(".L.main.print_1_loop:\n"));
-    assert!(asm.contains(".L.__subsea.main.print_1_loop:\n"));
+    assert!(asm.contains(".L.__subsea.print_i64_loop:\n"));
     assert_assembles(&asm);
 }
 
@@ -2299,7 +2302,7 @@ fn emits_boolean_bitwise_and_zero_assignment() {
 
 #[test]
 fn emits_conditional_assignment_with_jump_around() {
-    let program = main_program(vec![Instruction::AssignIf {
+    let reg_program = main_program(vec![Instruction::AssignIf {
         dst: AssignmentTarget::Operand(reg("rax")),
         value: AssignmentValue::Operand(reg("rbx")),
         condition: cmp(Condition {
@@ -2309,12 +2312,30 @@ fn emits_conditional_assignment_with_jump_around() {
         }),
     }]);
 
-    let asm = emit_x86_64_linux_asm(&program).unwrap();
+    let reg_asm = emit_x86_64_linux_asm(&reg_program).unwrap();
 
-    assert!(asm.contains("  test rcx, rcx\n"));
-    assert!(asm.contains("  jne .L.__subsea.main.assign_if_1_skip\n"));
-    assert!(asm.contains("  mov rax, rbx\n"));
-    assert!(asm.contains(".L.__subsea.main.assign_if_1_skip:\n"));
+    assert!(reg_asm.contains("  test rcx, rcx\n"));
+    assert!(reg_asm.contains("  cmove rax, rbx\n"));
+    assert!(!reg_asm.contains("assign_if_1_skip"));
+    assert_assembles(&reg_asm);
+
+    let imm_program = main_program(vec![Instruction::AssignIf {
+        dst: AssignmentTarget::Operand(reg("rax")),
+        value: AssignmentValue::Operand(Operand::Immediate(99)),
+        condition: cmp(Condition {
+            lhs: reg("rcx"),
+            op: CompareOp::Equal,
+            rhs: Operand::Immediate(0),
+        }),
+    }]);
+
+    let imm_asm = emit_x86_64_linux_asm(&imm_program).unwrap();
+
+    assert!(imm_asm.contains("  test rcx, rcx\n"));
+    assert!(imm_asm.contains("  jne .L.__subsea.main.assign_if_1_skip\n"));
+    assert!(imm_asm.contains("  mov rax, 99\n"));
+    assert!(imm_asm.contains(".L.__subsea.main.assign_if_1_skip:\n"));
+    assert_assembles(&imm_asm);
 }
 
 #[test]
@@ -2609,7 +2630,7 @@ fn emits_signed_divide_with_immediate_rhs() {
 
 #[test]
 fn emits_divide_without_redundant_lhs_copy_to_destination() {
-    let program = main_program(vec![Instruction::Assign {
+    let folded_program = main_program(vec![Instruction::Assign {
         dst: AssignmentTarget::Operand(reg("rax")),
         value: AssignmentValue::Expression(Expression::Binary {
             op: ExprOp::Divide { signed: false },
@@ -2617,10 +2638,23 @@ fn emits_divide_without_redundant_lhs_copy_to_destination() {
             rhs: Box::new(Expression::Operand(Operand::Immediate(9))),
         }),
     }]);
+    let folded_asm = emit_x86_64_linux_asm(&folded_program).unwrap();
+    assert!(folded_asm.contains("  mov rax, 11\n"));
+    assert!(!folded_asm.contains("  div "));
+    assert_assembles(&folded_asm);
+
+    let program = main_program(vec![Instruction::Assign {
+        dst: AssignmentTarget::Operand(reg("rax")),
+        value: AssignmentValue::Expression(Expression::Binary {
+            op: ExprOp::Divide { signed: false },
+            lhs: Box::new(Expression::Operand(reg("rbx"))),
+            rhs: Box::new(Expression::Operand(Operand::Immediate(9))),
+        }),
+    }]);
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert_eq!(asm.matches("  mov rax, 100\n").count(), 1);
+    assert_eq!(asm.matches("  mov rax, rbx\n").count(), 1);
     assert!(asm.contains("  mov r10, 9\n"));
     assert!(asm.contains("  xor rdx, rdx\n"));
     assert!(asm.contains("  div r10\n"));
@@ -2629,7 +2663,7 @@ fn emits_divide_without_redundant_lhs_copy_to_destination() {
 
 #[test]
 fn emits_power_with_immediate_exponent() {
-    let program = main_program(vec![Instruction::Assign {
+    let cube_program = main_program(vec![Instruction::Assign {
         dst: AssignmentTarget::Operand(reg("rax")),
         value: AssignmentValue::Binary {
             op: MathOp::Power,
@@ -2637,11 +2671,23 @@ fn emits_power_with_immediate_exponent() {
             rhs: Operand::Immediate(3),
         },
     }]);
+    let cube_asm = emit_x86_64_linux_asm(&cube_program).unwrap();
+    assert!(cube_asm.contains("  mov rax, rbx\n  imul rax, rax\n  imul rax, rbx\n"));
+    assert_assembles(&cube_asm);
+
+    let program = main_program(vec![Instruction::Assign {
+        dst: AssignmentTarget::Operand(reg("rax")),
+        value: AssignmentValue::Binary {
+            op: MathOp::Power,
+            lhs: reg("rbx"),
+            rhs: Operand::Immediate(5),
+        },
+    }]);
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
     assert!(asm.contains("  mov r10, rbx\n"));
-    assert!(asm.contains("  mov r11, 3\n"));
+    assert!(asm.contains("  mov r11, 5\n"));
     assert!(asm.contains("  mov rax, 1\n"));
     assert!(asm.contains("  test r11, 1\n"));
     assert!(asm.contains("  imul rax, r10\n"));
@@ -2657,7 +2703,7 @@ fn does_not_copy_power_base_into_destination_first() {
         value: AssignmentValue::Expression(Expression::Binary {
             op: ExprOp::Power,
             lhs: Box::new(Expression::Operand(reg("rdx"))),
-            rhs: Box::new(Expression::Operand(Operand::Immediate(3))),
+            rhs: Box::new(Expression::Operand(Operand::Immediate(5))),
         }),
     }]);
 
@@ -4456,8 +4502,8 @@ fn emits_unsigned_integer_sqrt_typed_intrinsic_calls() {
     assert!(asm.contains("  mov r10, rbx\n"));
     assert!(asm.contains("  mov r11, 4611686018427387904\n"));
     assert!(asm.contains("  lea r8, [rax + r11]\n"));
-    assert!(asm.contains("  mov r10d, 81\n"));
-    assert!(asm.contains("  mov r11, 1073741824\n"));
+    // Constant sqrt(81):u32 folds at compile time to 9
+    assert!(asm.contains("  mov eax, 9\n"));
     assert_assembles(&asm);
 }
 
@@ -4531,7 +4577,7 @@ fn emits_integer_sqrt_to_stack_memory() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
-    assert!(asm.contains("  mov dword ptr [rbp - 8], r10d\n"));
+    assert!(asm.contains("  mov dword ptr [rbp - 8], 9\n"));
     assert_assembles(&asm);
 }
 
@@ -5111,5 +5157,428 @@ fn generated_edge_case_assembly_assembles() {
 
     let asm = emit_x86_64_linux_asm(&program).unwrap();
 
+    assert_assembles(&asm);
+}
+
+#[test]
+fn setcc_to_64bit_stack_slot_zero_extends_before_storing() {
+    let program = main_program(vec![
+        Instruction::Stack {
+            name: s("flag"),
+            width: MemoryWidth::U64,
+            value: Operand::Immediate(0),
+        },
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(ident("flag")),
+            value: AssignmentValue::Condition(cmp(Condition {
+                lhs: reg("rax"),
+                op: CompareOp::Equal,
+                rhs: reg("rbx"),
+            })),
+        },
+        Instruction::Exit { code: 0 },
+    ]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert!(asm.contains("  sete r10b\n  movzx r10d, r10b\n  mov qword ptr [rbp - 8], r10\n"));
+    assert_assembles(&asm);
+}
+
+#[test]
+fn nested_expression_does_not_clobber_outer_scratch_register() {
+    // rax = (rbx + (rcx + 1)) + (rax + 2)
+    let expr = Expression::Binary {
+        op: ExprOp::Math(MathOp::Add),
+        lhs: Box::new(Expression::Binary {
+            op: ExprOp::Math(MathOp::Add),
+            lhs: Box::new(Expression::Operand(reg("rbx"))),
+            rhs: Box::new(Expression::Binary {
+                op: ExprOp::Math(MathOp::Add),
+                lhs: Box::new(Expression::Operand(reg("rcx"))),
+                rhs: Box::new(Expression::Operand(Operand::Immediate(1))),
+            }),
+        }),
+        rhs: Box::new(Expression::Binary {
+            op: ExprOp::Math(MathOp::Add),
+            lhs: Box::new(Expression::Operand(reg("rax"))),
+            rhs: Box::new(Expression::Operand(Operand::Immediate(2))),
+        }),
+    };
+    let program = main_program(vec![
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("rax")),
+            value: AssignmentValue::Expression(expr),
+        },
+        Instruction::Exit { code: 0 },
+    ]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    // Outer rhs (rax + 2) is placed in r10; inner rhs (rcx + 1) must use r11, not r10.
+    assert!(asm.contains("  mov r10, rax\n  add r10, 2\n"));
+    assert!(asm.contains("  mov r11, rcx\n  add r11, 1\n"));
+    assert!(asm.contains("  add rax, r11\n  add rax, r10\n"));
+    assert_assembles(&asm);
+}
+
+#[test]
+fn stack_buffer_zeroing_preserves_rax_and_is_deterministic() {
+    let program = main_program(vec![
+        Instruction::StackBuffer {
+            name: s("first"),
+            count: 3,
+        },
+        Instruction::Stack {
+            name: s("aligned_slot"),
+            width: MemoryWidth::U64,
+            value: Operand::Immediate(0),
+        },
+        Instruction::StackBuffer {
+            name: s("second"),
+            count: 5,
+        },
+        Instruction::Exit { code: 0 },
+    ]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+    let asm2 = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert_eq!(asm, asm2);
+    assert!(asm.contains("  push rax\n  push rdi\n  push rcx\n  xor eax, eax\n"));
+    assert!(asm.contains("  pop rcx\n  pop rdi\n  pop rax\n"));
+    // Scalar after odd-sized 3-byte buffer is aligned to 8 bytes (offset 8 + 8 = 16).
+    assert!(asm.contains("  mov qword ptr [rbp - 16], 0\n"));
+    assert_assembles(&asm);
+}
+
+#[test]
+fn print_adjusts_rsp_relative_memory_operand_past_volatile_pushes() {
+    let program = main_program(vec![
+        Instruction::Print {
+            parts: vec![PrintPart::FormattedOperand {
+                format: PrintFormat::UnsignedDecimal(MemoryWidth::U64),
+                operand: Operand::Dereference {
+                    address: Address {
+                        first: AddressTerm::Register(s("rsp")),
+                        rest: vec![(AddressOperator::Add, AddressTerm::Immediate(8))],
+                    },
+                    width: Some(MemoryWidth::U64),
+                },
+            }],
+        },
+        Instruction::Exit { code: 0 },
+    ]);
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert!(asm.contains("  mov rax, qword ptr [rsp + 8 + 48]\n"));
+    assert_assembles(&asm);
+}
+
+#[test]
+fn frame_pointer_check_rejects_narrow_aliases_and_address_of() {
+    for bad_instruction in [
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("ebp")),
+            value: AssignmentValue::Operand(Operand::Immediate(0)),
+        },
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("bpl")),
+            value: AssignmentValue::Operand(Operand::Immediate(0)),
+        },
+        Instruction::Assign {
+            dst: AssignmentTarget::Operand(reg("rax")),
+            value: AssignmentValue::Operand(Operand::AddressOf(Address {
+                first: AddressTerm::Register(s("rbp")),
+                rest: vec![(AddressOperator::Add, AddressTerm::Immediate(8))],
+            })),
+        },
+    ] {
+        let program = main_program(vec![
+            Instruction::Stack {
+                name: s("x"),
+                width: MemoryWidth::U64,
+                value: Operand::Immediate(1),
+            },
+            bad_instruction,
+            Instruction::Exit { code: 0 },
+        ]);
+        let error = emit_target_asm_with_origins(
+            &program,
+            Target::X86_64,
+            "_start",
+            &ProgramOrigins::default(),
+        )
+        .unwrap_err();
+        assert!(error.message.contains("rbp is reserved"), "{}", error.message);
+    }
+}
+
+#[test]
+fn contracted_unbalanced_push_loop_before_call_errors_without_hanging() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&["rdi"], &["rax"], &[])),
+                name: s("caller"),
+                instructions: vec![
+                    Instruction::Label {
+                        name: s(".L.caller.loop"),
+                    },
+                    Instruction::Push { src: reg("rdi") },
+                    Instruction::Jmp {
+                        target: ControlTarget::Label(s(".L.caller.loop")),
+                        condition: Some(cmp(Condition {
+                            lhs: reg("rdi"),
+                            op: CompareOp::NotEqual,
+                            rhs: Operand::Immediate(0),
+                        })),
+                    },
+                    Instruction::Call {
+                        target: ControlTarget::Label(s("callee")),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&["rdi"], &["rax"], &[])),
+                name: s("callee"),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rax")),
+                        value: AssignmentValue::Operand(reg("rdi")),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+        ],
+    };
+
+    let error = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert!(
+        error.message.contains("conflicting stack depths"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn contract_rejects_linux_reserve_indirect_jmp_and_clobbered_output() {
+    // 1. linux.reserve is opaque
+    let reserve_prog = helper_program(
+        vec![
+            Instruction::Assign {
+                dst: AssignmentTarget::Operand(reg("rax")),
+                value: AssignmentValue::LinuxReserve {
+                    len: Operand::Immediate(4096),
+                },
+            },
+            Instruction::Ret,
+        ],
+        u64_contract(&[], &["rax"], &[]),
+    );
+    let err = emit_target_asm_with_origins(
+        &reserve_prog,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert!(err.message.contains("opaque"), "{}", err.message);
+
+    // 2. indirect jmp is opaque
+    let ijmp_prog = helper_program(
+        vec![Instruction::Jmp {
+            target: ControlTarget::Operand(reg("rdi")),
+            condition: None,
+        }],
+        u64_contract(&["rdi"], &[], &[]),
+    );
+    let err = emit_target_asm_with_origins(
+        &ijmp_prog,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert!(err.message.contains("opaque"), "{}", err.message);
+
+    // 3. callee effect clobbers previously assigned output
+    let clobber_prog = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![Instruction::Exit { code: 0 }],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&[], &["rax"], &[])),
+                name: s("caller"),
+                instructions: vec![
+                    Instruction::Stack {
+                        name: s("align"),
+                        width: MemoryWidth::U64,
+                        value: Operand::Immediate(0),
+                    },
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rax")),
+                        value: AssignmentValue::Operand(Operand::Immediate(1)),
+                    },
+                    Instruction::Call {
+                        target: ControlTarget::Label(s("clobber")),
+                    },
+                    Instruction::Ret,
+                ],
+            },
+            Label {
+                external: false,
+                contract: Some(u64_contract(&[], &[], &["rax"])),
+                name: s("clobber"),
+                instructions: vec![Instruction::Ret],
+            },
+        ],
+    };
+    let err = emit_target_asm_with_origins(
+        &clobber_prog,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.message.contains("can ret without assigning declared output register \"rax\""),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn exit_syscall_detection_is_control_flow_aware() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: Vec::new(),
+        labels: vec![
+            Label {
+                external: false,
+                contract: None,
+                name: s("main"),
+                instructions: vec![
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rax")),
+                        value: AssignmentValue::Operand(Operand::Immediate(60)),
+                    },
+                    Instruction::Assign {
+                        dst: AssignmentTarget::Operand(reg("rdi")),
+                        value: AssignmentValue::Operand(Operand::Immediate(0)),
+                    },
+                    Instruction::Call {
+                        target: ControlTarget::Label(s("helper")),
+                    },
+                    Instruction::Syscall,
+                ],
+            },
+            Label {
+                external: false,
+                contract: None,
+                name: s("helper"),
+                instructions: vec![Instruction::Ret],
+            },
+        ],
+    };
+
+    let err = emit_target_asm_with_origins(
+        &program,
+        Target::X86_64,
+        "_start",
+        &ProgramOrigins::default(),
+    )
+    .unwrap_err();
+    assert!(err.message.contains("can fall through"), "{}", err.message);
+}
+
+#[test]
+fn x86_peepholes_emit_xor_zero_lea_add_three_op_imul_and_wide_string_stores() {
+    let program = Program {
+        imports: Vec::new(),
+        exports: Vec::new(),
+        entry: s("main"),
+        data: Vec::new(),
+        memory: vec![MemoryDeclaration::Buffer {
+            name: s("buf"),
+            width: MemoryWidth::U8,
+            count: 32,
+        }],
+        labels: vec![Label {
+            external: false,
+            contract: None,
+            name: s("main"),
+            instructions: vec![
+                Instruction::Assign {
+                    dst: AssignmentTarget::Operand(reg("rax")),
+                    value: AssignmentValue::Operand(Operand::Immediate(0)),
+                },
+                Instruction::Assign {
+                    dst: AssignmentTarget::Operand(reg("rcx")),
+                    value: AssignmentValue::Binary {
+                        op: MathOp::Add,
+                        lhs: reg("rbx"),
+                        rhs: reg("rdx"),
+                    },
+                },
+                Instruction::Assign {
+                    dst: AssignmentTarget::Operand(reg("rsi")),
+                    value: AssignmentValue::Binary {
+                        op: MathOp::Multiply,
+                        lhs: reg("rdi"),
+                        rhs: Operand::Immediate(10),
+                    },
+                },
+                Instruction::Assign {
+                    dst: AssignmentTarget::Operand(deref_ident("buf", None)),
+                    value: AssignmentValue::StringBytes {
+                        value: s("Hello, Subsea!\n"),
+                    },
+                },
+                Instruction::Exit { code: 0 },
+            ],
+        }],
+    };
+
+    let asm = emit_x86_64_linux_asm(&program).unwrap();
+
+    assert!(asm.contains("  xor eax, eax\n"));
+    assert!(asm.contains("  lea rcx, [rbx + rdx]\n"));
+    assert!(asm.contains("  imul rsi, rdi, 10\n"));
+    assert!(asm.contains("  mov dword ptr [buf], "));
     assert_assembles(&asm);
 }

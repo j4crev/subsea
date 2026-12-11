@@ -264,3 +264,35 @@ fn rejects_unterminated_raw_text() {
 fn lexes_xmm_register() {
     assert_eq!(lex_one("xmm15").unwrap(), Some(Token::Register(s("xmm15"))));
 }
+
+#[test]
+fn lexes_float_width_followed_by_single_equals_without_space() {
+    assert_eq!(
+        lex_all("buf ratio:f64=1.5").unwrap(),
+        vec![
+            Token::Buf,
+            Token::Ident(s("ratio")),
+            Token::Colon,
+            Token::Ident(s("f64")),
+            Token::Equals,
+            Token::FloatLiteral(s("1.5")),
+        ]
+    );
+    assert_eq!(
+        lex_all("buf ratio:f32=2.5").unwrap(),
+        vec![
+            Token::Buf,
+            Token::Ident(s("ratio")),
+            Token::Colon,
+            Token::Ident(s("f32")),
+            Token::Equals,
+            Token::FloatLiteral(s("2.5")),
+        ]
+    );
+}
+
+#[test]
+fn lex_error_span_skips_leading_whitespace() {
+    let error = lex_with_spans("   @", SourceId(0)).unwrap_err();
+    assert_eq!(error.span, Some(Span::new(SourceId(0), 3, 4)));
+}

@@ -16,29 +16,34 @@ pub fn validate_program_with_diagnostics_for_target(
     target: Target,
 ) -> Result<(), Diagnostic> {
     validate_program_symbols(program).map_err(Diagnostic::new)?;
-    validate_target_registers(program, target, origins)?;
+    let stack_frames: Vec<_> = program
+        .labels
+        .iter()
+        .map(|label| {
+            crate::analysis::build_stack_frame_from_layout(
+                &lower::lower_stack_layout(label),
+                target.spec().stack_alignment,
+            )
+        })
+        .collect();
+    validate_target_registers(program, target, origins, &stack_frames)?;
 
     let top_level_labels: HashSet<&str> = program
         .labels
         .iter()
         .map(|label| label.name.as_str())
         .collect();
-    for label in &program.labels {
+    for (label, stack) in program.labels.iter().zip(&stack_frames) {
         if label.external && label.instructions.is_empty() {
             continue;
         }
 
-        let stack = crate::analysis::build_stack_frame_from_layout(
-            &lower::lower_stack_layout(label),
-            target.spec().stack_alignment,
-        );
         crate::analysis::validate_label(
             label,
             label.name == program.entry,
             &top_level_labels,
-            &stack,
-            target.spec().frame_pointer,
-            target.spec().exit_syscall,
+            stack,
+            target,
         )
         .map_err(|message| at_instruction(Diagnostic::new(message), origins, &label.name, 0))?;
     }
@@ -50,6 +55,7 @@ fn validate_target_registers(
     program: &Program,
     target: Target,
     origins: &ProgramOrigins,
+    stack_frames: &[crate::analysis::StackFrame],
 ) -> Result<(), Diagnostic> {
     let contracts: std::collections::HashMap<&str, &crate::ast::FunctionContract> = program
         .labels
@@ -61,11 +67,7 @@ fn validate_target_registers(
                 .map(|contract| (label.name.as_str(), contract))
         })
         .collect();
-    for label in &program.labels {
-        let stack = crate::analysis::build_stack_frame_from_layout(
-            &lower::lower_stack_layout(label),
-            target.spec().stack_alignment,
-        );
+    for (label, stack) in program.labels.iter().zip(stack_frames) {
         if let Some(contract) = &label.contract {
             validate_contract_register_list(
                 &label.name,
@@ -157,7 +159,7 @@ fn validate_target_registers(
                     &label.instructions,
                     &contracts,
                     target,
-                    &stack,
+                    stack,
                 )
                 .map_err(|message| at_label(Diagnostic::new(message), origins, &label.name))?;
             }

@@ -1,9 +1,72 @@
 use crate::ast::{
     Address, AddressOperator, AddressTerm, AssignmentTarget, AssignmentValue, BindingValue,
-    ConditionExpr, ControlTarget, Expression, Instruction, Operand, StringInitializer,
-    StringProperty, WidthConversion,
+    ConditionExpr, ControlTarget, ExprOp, Expression, Instruction, MathOp, Operand,
+    StringInitializer, StringProperty, WidthConversion,
 };
 use crate::ir;
+
+pub(crate) fn fold_integer_power(base: i128, exponent: i128) -> Option<i128> {
+    let exp = u32::try_from(exponent).ok()?;
+    Some((base as u64).wrapping_pow(exp) as i64 as i128)
+}
+
+pub(crate) fn fold_integer_sqrt(value: i128) -> Option<i128> {
+    if value < 0 {
+        return None;
+    }
+    Some((value as u128).isqrt() as i128)
+}
+
+pub(crate) fn fold_integer_value(
+    value: &ir::Value,
+    lookup_imm: &impl Fn(&ir::Operand) -> Option<i128>,
+) -> Option<i128> {
+    match value {
+        ir::Value::Operand(operand) => lookup_imm(operand),
+        ir::Value::Expression { op, lhs, rhs } => {
+            fold_integer_expression(*op, lhs, rhs, lookup_imm)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn fold_integer_expression(
+    op: ExprOp,
+    lhs: &ir::Value,
+    rhs: &ir::Value,
+    lookup_imm: &impl Fn(&ir::Operand) -> Option<i128>,
+) -> Option<i128> {
+    let a = fold_integer_value(lhs, lookup_imm)?;
+    let b = fold_integer_value(rhs, lookup_imm)?;
+    let (au, bu) = (a as u64, b as u64);
+    let (ai, bi) = (a as i64, b as i64);
+    let result_u64 = match op {
+        ExprOp::Math(MathOp::Add) => au.wrapping_add(bu),
+        ExprOp::Math(MathOp::Subtract) => au.wrapping_sub(bu),
+        ExprOp::Math(MathOp::Multiply) => au.wrapping_mul(bu),
+        ExprOp::Math(MathOp::BitAnd) => au & bu,
+        ExprOp::Math(MathOp::BitOr) => au | bu,
+        ExprOp::Math(MathOp::BitXor) => au ^ bu,
+        ExprOp::Math(MathOp::ShiftLeft) if (0..64).contains(&b) => au.wrapping_shl(b as u32),
+        ExprOp::Math(MathOp::ShiftRightLogical) if (0..64).contains(&b) => {
+            au.wrapping_shr(b as u32)
+        }
+        ExprOp::Math(MathOp::ShiftRightArithmetic) if (0..64).contains(&b) => {
+            ai.wrapping_shr(b as u32) as u64
+        }
+        ExprOp::Power | ExprOp::Math(MathOp::Power) => return fold_integer_power(a, b),
+        ExprOp::Divide { signed: false } if bu != 0 => au / bu,
+        ExprOp::Modulo { signed: false } if bu != 0 => au % bu,
+        ExprOp::Divide { signed: true } if bi != 0 && !(ai == i64::MIN && bi == -1) => {
+            (ai / bi) as u64
+        }
+        ExprOp::Modulo { signed: true } if bi != 0 && !(ai == i64::MIN && bi == -1) => {
+            (ai % bi) as u64
+        }
+        _ => return None,
+    };
+    Some(result_u64 as i64 as i128)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LoweringError {
