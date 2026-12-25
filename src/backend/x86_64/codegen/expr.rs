@@ -545,7 +545,12 @@ pub(super) fn x86_integer_cast_bound(
     }
 }
 
-pub(super) fn load_x86_float_constant(asm: &mut String, register: &str, width: MemoryWidth, value: &str) {
+pub(super) fn load_x86_float_constant(
+    asm: &mut String,
+    register: &str,
+    width: MemoryWidth,
+    value: &str,
+) {
     let immediate = match (width, value) {
         (MemoryWidth::F32, "-128.0") => "0xc3000000",
         (MemoryWidth::F32, "128.0") => "0x43000000",
@@ -1630,7 +1635,10 @@ pub(super) fn ir_operand_width(
     }
 }
 
-pub(super) fn ir_operand_address_uses_register_family(operand: &ir::Operand, dst: &ir::Operand) -> bool {
+pub(super) fn ir_operand_address_uses_register_family(
+    operand: &ir::Operand,
+    dst: &ir::Operand,
+) -> bool {
     let ir::Operand::TargetRegister(dst) = dst else {
         return false;
     };
@@ -2164,7 +2172,10 @@ pub(super) fn ir_machine_memory_address(
     }
 }
 
-pub(super) fn ir_machine_address_term(term: &ir::AddressTerm, stack: &StackFrame) -> asm::AddressTerm {
+pub(super) fn ir_machine_address_term(
+    term: &ir::AddressTerm,
+    stack: &StackFrame,
+) -> asm::AddressTerm {
     match term {
         ir::AddressTerm::Immediate(value) => asm::AddressTerm::Immediate(*value),
         ir::AddressTerm::Name(name) => stack_buffer_slot(stack, name)
@@ -2367,7 +2378,10 @@ pub(super) fn intrinsic_op_name(op: IntrinsicOp) -> &'static str {
     }
 }
 
-pub(super) fn validate_immediate_range(value: i128, destination: ImmediateDestination) -> Result<(), String> {
+pub(super) fn validate_immediate_range(
+    value: i128,
+    destination: ImmediateDestination,
+) -> Result<(), String> {
     let valid = match destination {
         ImmediateDestination::Register(Width::Bits8) => {
             i8::MIN as i128 <= value && value <= u8::MAX as i128
@@ -2606,4 +2620,3 @@ pub(super) fn emit_ir_address_term(term: &ir::AddressTerm, stack: &StackFrame) -
         }
     }
 }
-

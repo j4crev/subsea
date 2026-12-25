@@ -226,4 +226,3 @@ pub(super) fn emit_stack_string(
     }
     Ok(())
 }
-

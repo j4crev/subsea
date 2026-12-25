@@ -131,4 +131,3 @@ pub(super) fn emit_intrinsic(
     }
     Ok(())
 }
-

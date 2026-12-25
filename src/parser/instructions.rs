@@ -1,7 +1,10 @@
 use super::*;
 
 impl Parser {
-    pub(super) fn parse_namespaced_instruction(&mut self, namespace: String) -> Result<Instruction, String> {
+    pub(super) fn parse_namespaced_instruction(
+        &mut self,
+        namespace: String,
+    ) -> Result<Instruction, String> {
         let operation = match self.advance() {
             Some(Token::LocalIdent(operation)) => operation,
             Some(token) => {
@@ -325,7 +328,9 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_optional_jump_condition(&mut self) -> Result<Option<ConditionExpr>, String> {
+    pub(super) fn parse_optional_jump_condition(
+        &mut self,
+    ) -> Result<Option<ConditionExpr>, String> {
         if !matches!(self.peek(), Some(Token::If)) {
             return Ok(None);
         }
@@ -334,7 +339,9 @@ impl Parser {
         self.parse_condition_expr().map(Some)
     }
 
-    pub(super) fn parse_optional_assignment_condition(&mut self) -> Result<Option<ConditionExpr>, String> {
+    pub(super) fn parse_optional_assignment_condition(
+        &mut self,
+    ) -> Result<Option<ConditionExpr>, String> {
         if !matches!(self.peek(), Some(Token::If)) {
             return Ok(None);
         }
@@ -348,7 +355,10 @@ impl Parser {
         self.parse_condition_expr_after_lhs(lhs)
     }
 
-    pub(super) fn parse_condition_expr_after_lhs(&mut self, lhs: Operand) -> Result<ConditionExpr, String> {
+    pub(super) fn parse_condition_expr_after_lhs(
+        &mut self,
+        lhs: Operand,
+    ) -> Result<ConditionExpr, String> {
         if matches!(self.peek(), Some(Token::Ampersand)) {
             self.advance();
             let rhs = self.parse_operand()?;
@@ -386,7 +396,10 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_register_assignment(&mut self, high_or_dst: String) -> Result<Instruction, String> {
+    pub(super) fn parse_register_assignment(
+        &mut self,
+        high_or_dst: String,
+    ) -> Result<Instruction, String> {
         if !matches!(self.peek(), Some(Token::Colon)) {
             return self
                 .parse_assignment(AssignmentTarget::Operand(Operand::Register(high_or_dst)));
@@ -401,7 +414,10 @@ impl Parser {
         }))
     }
 
-    pub(super) fn parse_assignment(&mut self, dst: AssignmentTarget) -> Result<Instruction, String> {
+    pub(super) fn parse_assignment(
+        &mut self,
+        dst: AssignmentTarget,
+    ) -> Result<Instruction, String> {
         self.expect(Token::Equals, "Expected '=' after assignment destination")?;
 
         if matches!(dst, AssignmentTarget::RegisterPair(_)) {
@@ -477,7 +493,9 @@ impl Parser {
             && matches!(self.tokens.get(self.position + 1), Some(Token::LocalIdent(operation)) if operation == "reserve")
     }
 
-    pub(super) fn parse_linux_reserve_assignment_value(&mut self) -> Result<AssignmentValue, String> {
+    pub(super) fn parse_linux_reserve_assignment_value(
+        &mut self,
+    ) -> Result<AssignmentValue, String> {
         self.advance();
         self.advance();
         self.expect(Token::LParen, "Expected '(' after linux.reserve")?;
@@ -487,7 +505,9 @@ impl Parser {
         Ok(AssignmentValue::LinuxReserve { len })
     }
 
-    pub(super) fn parse_string_bytes_assignment_value(&mut self) -> Result<AssignmentValue, String> {
+    pub(super) fn parse_string_bytes_assignment_value(
+        &mut self,
+    ) -> Result<AssignmentValue, String> {
         let Some(Token::Text(value)) = self.advance() else {
             unreachable!()
         };
@@ -499,7 +519,9 @@ impl Parser {
         Ok(AssignmentValue::StringBytes { value })
     }
 
-    pub(super) fn parse_intrinsic_call_assignment_value(&mut self) -> Result<AssignmentValue, String> {
+    pub(super) fn parse_intrinsic_call_assignment_value(
+        &mut self,
+    ) -> Result<AssignmentValue, String> {
         let name = match self.advance() {
             Some(Token::Ident(name)) => name,
             _ => unreachable!(),
@@ -553,7 +575,10 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_wide_assignment(&mut self, dst: AssignmentTarget) -> Result<Instruction, String> {
+    pub(super) fn parse_wide_assignment(
+        &mut self,
+        dst: AssignmentTarget,
+    ) -> Result<Instruction, String> {
         if matches!(self.peek(), Some(Token::Register(_)))
             && matches!(self.tokens.get(self.position + 1), Some(Token::Colon))
         {
@@ -770,7 +795,10 @@ impl Parser {
         self.parse_optional_width("binding width")
     }
 
-    pub(super) fn parse_binding_value(&mut self, width: Option<MemoryWidth>) -> Result<BindingValue, String> {
+    pub(super) fn parse_binding_value(
+        &mut self,
+        width: Option<MemoryWidth>,
+    ) -> Result<BindingValue, String> {
         match self.advance() {
             Some(Token::Text(value)) => {
                 if width.is_some() {
@@ -858,7 +886,11 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_float_literal(&mut self, context: &str, width: MemoryWidth) -> Result<String, String> {
+    pub(super) fn parse_float_literal(
+        &mut self,
+        context: &str,
+        width: MemoryWidth,
+    ) -> Result<String, String> {
         match self.advance() {
             Some(Token::NumberLiteral(value) | Token::FloatLiteral(value)) => {
                 validate_float_literal(&value, width, context)?;
@@ -931,7 +963,11 @@ impl Parser {
         self.parse_buffer_count()
     }
 
-    pub(super) fn parse_layout_member_value(&mut self, name: &str, context: &str) -> Result<usize, String> {
+    pub(super) fn parse_layout_member_value(
+        &mut self,
+        name: &str,
+        context: &str,
+    ) -> Result<usize, String> {
         let Some(Token::LocalIdent(member)) = self.peek().cloned() else {
             return Err(format!(
                 "Expected layout member after {name:?} in {context}"
@@ -1028,7 +1064,10 @@ impl Parser {
         self.parse_optional_operand_suffix(operand)
     }
 
-    pub(super) fn parse_optional_operand_suffix(&mut self, operand: Operand) -> Result<Operand, String> {
+    pub(super) fn parse_optional_operand_suffix(
+        &mut self,
+        operand: Operand,
+    ) -> Result<Operand, String> {
         let mut operand = operand;
 
         loop {
@@ -1099,7 +1138,10 @@ impl Parser {
         self.parse_optional_width("memory width")
     }
 
-    pub(super) fn parse_optional_width(&mut self, expected: &str) -> Result<Option<MemoryWidth>, String> {
+    pub(super) fn parse_optional_width(
+        &mut self,
+        expected: &str,
+    ) -> Result<Option<MemoryWidth>, String> {
         if !matches!(self.peek(), Some(Token::Colon)) {
             return Ok(None);
         }

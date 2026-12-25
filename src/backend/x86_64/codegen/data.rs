@@ -586,4 +586,3 @@ pub(super) fn emit_ir_stack_string_slice_len(
         )),
     }
 }
-

@@ -129,12 +129,7 @@ impl ImportResolver {
             let module_program = &self.modules[&import_path].program;
             let mut requested = Vec::new();
             for import in &imports {
-                validate_import(
-                    module_program,
-                    import,
-                    &local_symbols,
-                    &mut imported_names,
-                )?;
+                validate_import(module_program, import, &local_symbols, &mut imported_names)?;
                 requested.extend(import.names.iter().cloned());
             }
             resolved.push((import_path, requested));
@@ -315,8 +310,7 @@ fn build_own_symbol_map(
 ) -> HashMap<String, String> {
     let exports: HashSet<&str> = imported.exports.iter().map(String::as_str).collect();
     let is_root_exported = |name: &str| {
-        exports.contains(name)
-            && root_requested.is_some_and(|requested| requested.contains(name))
+        exports.contains(name) && root_requested.is_some_and(|requested| requested.contains(name))
     };
     let mut symbol_map = HashMap::new();
 
@@ -582,10 +576,12 @@ mod tests {
         let loaded = load_program_with_origins_options(&main_path, true).unwrap();
         let _ = fs::remove_dir_all(&dir);
 
-        assert!(loaded
-            .program
-            .labels
-            .iter()
-            .any(|label| label.external && label.name == "c_helper"));
+        assert!(
+            loaded
+                .program
+                .labels
+                .iter()
+                .any(|label| label.external && label.name == "c_helper")
+        );
     }
 }
