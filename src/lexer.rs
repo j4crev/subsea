@@ -77,8 +77,8 @@ pub fn lex_with_spans(source: &str, source_id: SourceId) -> Result<Vec<SpannedTo
         }
 
         let token = lex_token(&mut chars).map_err(|error| {
-            let token_end = (total_len - chars.as_str().len())
-                .max((token_start + 1).min(total_len));
+            let token_end =
+                (total_len - chars.as_str().len()).max((token_start + 1).min(total_len));
             Diagnostic::new(error).at(Span::new(source_id, token_start, token_end))
         })?;
         let token_end = total_len - chars.as_str().len();
@@ -414,10 +414,7 @@ enum MemoryWidthTokens {
     F64,
 }
 
-fn prefixed_float_operator(
-    chars: &mut impl CharStream,
-    width: MemoryWidthTokens,
-) -> Option<Token> {
+fn prefixed_float_operator(chars: &mut impl CharStream, width: MemoryWidthTokens) -> Option<Token> {
     let token = match (width, chars.peek()) {
         (MemoryWidthTokens::F32, Some('+')) => Token::F32Plus,
         (MemoryWidthTokens::F32, Some('-')) => Token::F32Minus,
@@ -521,7 +518,11 @@ fn lex_number(first: char, chars: &mut impl CharStream) -> Result<Token, String>
         }
     }
 
-    if chars.peek() == Some('.') && chars.peek_second().is_some_and(|next| next.is_ascii_digit()) {
+    if chars.peek() == Some('.')
+        && chars
+            .peek_second()
+            .is_some_and(|next| next.is_ascii_digit())
+    {
         num_str.push(chars.next_char().unwrap());
 
         while let Some(c) = chars.peek() {

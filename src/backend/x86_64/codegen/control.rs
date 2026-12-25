@@ -78,7 +78,10 @@ pub(super) fn ir_operand_uses_register_family(operand: &ir::Operand, family: &st
     }
 }
 
-pub(super) fn ir_address_uses_register_family(address: &ir::Address, uses: &impl Fn(&str) -> bool) -> bool {
+pub(super) fn ir_address_uses_register_family(
+    address: &ir::Address,
+    uses: &impl Fn(&str) -> bool,
+) -> bool {
     let term_uses = |term: &ir::AddressTerm| match term {
         ir::AddressTerm::TargetRegister(register)
         | ir::AddressTerm::ScaledTargetRegister { register, .. } => uses(register),
@@ -906,4 +909,3 @@ pub(super) fn emit_ir_setcc_result(
     }
     Ok(())
 }
-

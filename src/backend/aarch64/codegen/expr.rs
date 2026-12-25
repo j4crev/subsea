@@ -609,7 +609,10 @@ pub(super) fn emit_division_validation(asm: &mut String, signed: bool) -> Result
     Ok(())
 }
 
-pub(super) fn validate_power_expression_operand(value: &ir::Value, role: &str) -> Result<(), String> {
+pub(super) fn validate_power_expression_operand(
+    value: &ir::Value,
+    role: &str,
+) -> Result<(), String> {
     let ir::Value::Operand(operand) = value else {
         return Ok(());
     };
@@ -1090,7 +1093,11 @@ pub(super) fn emit_float_to_integer_validation(
     Ok(())
 }
 
-pub(super) fn integer_cast_bound(bits: u32, unsigned: bool, upper: bool) -> Result<&'static str, String> {
+pub(super) fn integer_cast_bound(
+    bits: u32,
+    unsigned: bool,
+    upper: bool,
+) -> Result<&'static str, String> {
     match (bits, unsigned, upper) {
         (8, false, false) => Ok("-128.0"),
         (8, false, true) => Ok("128.0"),
@@ -1275,7 +1282,10 @@ pub(super) fn emit_float_compare_branch(
     Ok(())
 }
 
-pub(super) fn operand(operand: &ir::Operand, slots: &HashMap<String, usize>) -> Result<String, String> {
+pub(super) fn operand(
+    operand: &ir::Operand,
+    slots: &HashMap<String, usize>,
+) -> Result<String, String> {
     match operand {
         ir::Operand::Immediate(value) => Ok(format!("#{value}")),
         ir::Operand::TargetRegister(register) => Ok(register.clone()),
@@ -1439,4 +1449,3 @@ pub(super) fn address_term(term: &ir::AddressTerm) -> Result<String, String> {
         ir::AddressTerm::Name(name) => Ok(name.clone()),
     }
 }
-

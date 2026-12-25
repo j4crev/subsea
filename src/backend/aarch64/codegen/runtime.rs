@@ -22,7 +22,10 @@ impl RuntimeEmitter for AArch64RuntimeEmitter<'_> {
         operation: &ir::RuntimeOperation,
     ) -> Result<(), BackendError> {
         let mut fallback_helpers = AArch64PrintHelpers::default();
-        let helpers = self.print_helpers.as_deref_mut().unwrap_or(&mut fallback_helpers);
+        let helpers = self
+            .print_helpers
+            .as_deref_mut()
+            .unwrap_or(&mut fallback_helpers);
         emit_runtime_operation(
             asm,
             operation,
@@ -442,7 +445,10 @@ pub(super) fn emit_aarch64_print_helpers(asm: &mut String, helpers: &AArch64Prin
     }
 }
 
-pub(super) fn normalize_print_width(asm: &mut String, format: ir::PrintFormat) -> Result<(), String> {
+pub(super) fn normalize_print_width(
+    asm: &mut String,
+    format: ir::PrintFormat,
+) -> Result<(), String> {
     let opcode = match format {
         ir::PrintFormat::SignedDecimal(crate::ast::MemoryWidth::I8) => Some("sxtb"),
         ir::PrintFormat::SignedDecimal(crate::ast::MemoryWidth::I16) => Some("sxth"),
@@ -621,4 +627,3 @@ pub(super) fn validate_read_destination(
         ))
     }
 }
-

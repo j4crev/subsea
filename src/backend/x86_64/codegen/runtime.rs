@@ -334,7 +334,11 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
         asm::label(asm, ".L.__subsea.print_i64");
         asm::push(asm, asm::Operand::Register(String::from("rbx")));
         asm::stack_adjust(asm, "sub", "rsp", 32);
-        asm::lea(asm, asm::Operand::Register(String::from("rsi")), "[rsp + 32]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rsi")),
+            "[rsp + 32]",
+        );
         asm::mov(
             asm,
             asm::Operand::Register(String::from("rbx")),
@@ -342,7 +346,11 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
         );
         asm::instruction(asm, "xor ecx, ecx");
         asm::instruction(asm, "test rax, rax");
-        asm::branch(asm, "jns", asm::Operand::Address(String::from(".L.__subsea.print_i64_loop")));
+        asm::branch(
+            asm,
+            "jns",
+            asm::Operand::Address(String::from(".L.__subsea.print_i64_loop")),
+        );
         asm::unary(asm, "neg", asm::Operand::Register(String::from("rax")));
         asm::mov(
             asm,
@@ -370,9 +378,17 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
             asm::Operand::Register(String::from("dl")),
         );
         asm::instruction(asm, "test rax, rax");
-        asm::branch(asm, "jne", asm::Operand::Address(String::from(".L.__subsea.print_i64_loop")));
+        asm::branch(
+            asm,
+            "jne",
+            asm::Operand::Address(String::from(".L.__subsea.print_i64_loop")),
+        );
         asm::instruction(asm, "test cl, cl");
-        asm::branch(asm, "je", asm::Operand::Address(String::from(".L.__subsea.print_i64_write")));
+        asm::branch(
+            asm,
+            "je",
+            asm::Operand::Address(String::from(".L.__subsea.print_i64_write")),
+        );
         asm::binary(
             asm,
             "sub",
@@ -385,7 +401,11 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
             asm::Operand::Register(String::from("cl")),
         );
         asm::label(asm, ".L.__subsea.print_i64_write");
-        asm::lea(asm, asm::Operand::Register(String::from("rdx")), "[rsp + 32]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rdx")),
+            "[rsp + 32]",
+        );
         asm::binary(
             asm,
             "sub",
@@ -403,7 +423,11 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
         asm::label(asm, ".L.__subsea.print_u64");
         asm::push(asm, asm::Operand::Register(String::from("rbx")));
         asm::stack_adjust(asm, "sub", "rsp", 32);
-        asm::lea(asm, asm::Operand::Register(String::from("rsi")), "[rsp + 32]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rsi")),
+            "[rsp + 32]",
+        );
         asm::mov(
             asm,
             asm::Operand::Register(String::from("rbx")),
@@ -430,8 +454,16 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
             asm::Operand::Register(String::from("dl")),
         );
         asm::instruction(asm, "test rax, rax");
-        asm::branch(asm, "jne", asm::Operand::Address(String::from(".L.__subsea.print_u64_loop")));
-        asm::lea(asm, asm::Operand::Register(String::from("rdx")), "[rsp + 32]");
+        asm::branch(
+            asm,
+            "jne",
+            asm::Operand::Address(String::from(".L.__subsea.print_u64_loop")),
+        );
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rdx")),
+            "[rsp + 32]",
+        );
         asm::binary(
             asm,
             "sub",
@@ -448,14 +480,25 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
     if helpers.hex {
         asm::label(asm, ".L.__subsea.print_hex");
         asm::stack_adjust(asm, "sub", "rsp", 32);
-        asm::lea(asm, asm::Operand::Register(String::from("rsi")), "[rsp + 32]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rsi")),
+            "[rsp + 32]",
+        );
         asm::label(asm, ".L.__subsea.print_hex_loop");
         asm::instruction(asm, "mov edx, eax");
         asm::instruction(asm, "and dl, 15");
         asm::instruction(asm, "cmp dl, 9");
-        asm::branch(asm, "jbe", asm::Operand::Address(String::from(".L.__subsea.print_hex_dec")));
+        asm::branch(
+            asm,
+            "jbe",
+            asm::Operand::Address(String::from(".L.__subsea.print_hex_dec")),
+        );
         asm::instruction(asm, "add dl, 87");
-        asm::jump(asm, asm::Operand::Address(String::from(".L.__subsea.print_hex_store")));
+        asm::jump(
+            asm,
+            asm::Operand::Address(String::from(".L.__subsea.print_hex_store")),
+        );
         asm::label(asm, ".L.__subsea.print_hex_dec");
         asm::instruction(asm, "add dl, 48");
         asm::label(asm, ".L.__subsea.print_hex_store");
@@ -471,11 +514,19 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
             asm::Operand::Register(String::from("dl")),
         );
         asm::instruction(asm, "shr rax, 4");
-        asm::branch(asm, "jne", asm::Operand::Address(String::from(".L.__subsea.print_hex_loop")));
+        asm::branch(
+            asm,
+            "jne",
+            asm::Operand::Address(String::from(".L.__subsea.print_hex_loop")),
+        );
         asm::instruction(asm, "sub rsi, 2");
         asm::instruction(asm, "mov byte ptr [rsi], 48");
         asm::instruction(asm, "mov byte ptr [rsi + 1], 120");
-        asm::lea(asm, asm::Operand::Register(String::from("rdx")), "[rsp + 32]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rdx")),
+            "[rsp + 32]",
+        );
         asm::binary(
             asm,
             "sub",
@@ -491,7 +542,11 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
     if helpers.binary {
         asm::label(asm, ".L.__subsea.print_bin");
         asm::stack_adjust(asm, "sub", "rsp", 80);
-        asm::lea(asm, asm::Operand::Register(String::from("rsi")), "[rsp + 80]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rsi")),
+            "[rsp + 80]",
+        );
         asm::label(asm, ".L.__subsea.print_bin_loop");
         asm::instruction(asm, "mov edx, eax");
         asm::instruction(asm, "and dl, 1");
@@ -508,11 +563,19 @@ pub(super) fn emit_print_helpers(asm: &mut String, helpers: &X86PrintHelpers) {
             asm::Operand::Register(String::from("dl")),
         );
         asm::instruction(asm, "shr rax, 1");
-        asm::branch(asm, "jne", asm::Operand::Address(String::from(".L.__subsea.print_bin_loop")));
+        asm::branch(
+            asm,
+            "jne",
+            asm::Operand::Address(String::from(".L.__subsea.print_bin_loop")),
+        );
         asm::instruction(asm, "sub rsi, 2");
         asm::instruction(asm, "mov byte ptr [rsi], 48");
         asm::instruction(asm, "mov byte ptr [rsi + 1], 98");
-        asm::lea(asm, asm::Operand::Register(String::from("rdx")), "[rsp + 80]");
+        asm::lea(
+            asm,
+            asm::Operand::Register(String::from("rdx")),
+            "[rsp + 80]",
+        );
         asm::binary(
             asm,
             "sub",
@@ -1124,4 +1187,3 @@ pub(super) fn emit_ir_platform_reserve_assignment(
 
     Ok(())
 }
-

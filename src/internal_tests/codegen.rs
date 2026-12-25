@@ -5311,7 +5311,11 @@ fn frame_pointer_check_rejects_narrow_aliases_and_address_of() {
             &ProgramOrigins::default(),
         )
         .unwrap_err();
-        assert!(error.message.contains("rbp is reserved"), "{}", error.message);
+        assert!(
+            error.message.contains("rbp is reserved"),
+            "{}",
+            error.message
+        );
     }
 }
 
@@ -5473,7 +5477,8 @@ fn contract_rejects_linux_reserve_indirect_jmp_and_clobbered_output() {
     )
     .unwrap_err();
     assert!(
-        err.message.contains("can ret without assigning declared output register \"rax\""),
+        err.message
+            .contains("can ret without assigning declared output register \"rax\""),
         "{}",
         err.message
     );

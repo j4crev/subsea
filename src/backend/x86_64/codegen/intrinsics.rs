@@ -630,4 +630,3 @@ pub(super) fn validate_ir_integer_min_max_operand(
     }
     Ok(())
 }
-

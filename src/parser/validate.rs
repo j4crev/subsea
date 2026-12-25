@@ -241,7 +241,11 @@ pub(super) fn parse_float_binding_value(
     })
 }
 
-pub(super) fn validate_float_literal(value: &str, width: MemoryWidth, context: &str) -> Result<(), String> {
+pub(super) fn validate_float_literal(
+    value: &str,
+    width: MemoryWidth,
+    context: &str,
+) -> Result<(), String> {
     let valid = match width {
         MemoryWidth::F32 => value.parse::<f32>().is_ok_and(f32::is_finite),
         MemoryWidth::F64 => value.parse::<f64>().is_ok_and(f64::is_finite),
@@ -353,7 +357,10 @@ pub(super) fn normalize_inline_asm(text: String) -> String {
         .join("\n")
 }
 
-pub(super) fn validate_integer_binding_width(value: i128, width: MemoryWidth) -> Result<(), String> {
+pub(super) fn validate_integer_binding_width(
+    value: i128,
+    width: MemoryWidth,
+) -> Result<(), String> {
     let valid = match width {
         MemoryWidth::F32 | MemoryWidth::F64 => {
             return Err(format!(

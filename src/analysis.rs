@@ -132,7 +132,10 @@ pub(crate) fn collect_ir_string_bindings(
                                 .entry(value.clone())
                                 .or_insert_with(|| {
                                     let binding = StringBinding {
-                                        asm_label: format!(".Lstr_{}_literal_{}", label.name, index),
+                                        asm_label: format!(
+                                            ".Lstr_{}_literal_{}",
+                                            label.name, index
+                                        ),
                                         value: value.clone(),
                                     };
                                     all.push(binding.clone());
@@ -1015,7 +1018,9 @@ fn reachable_depths_at_instruction(
 
     while let Some((index, depth)) = pending.pop_front() {
         if depth < 0 {
-            return Err(format!("Function {function:?} pops more values than it pushes"));
+            return Err(format!(
+                "Function {function:?} pops more values than it pushes"
+            ));
         }
         match instruction_depths.insert(index, depth) {
             Some(previous_depth) if previous_depth != depth => {
@@ -1143,15 +1148,13 @@ fn validate_label_control_flow(
             });
         };
 
-        let next_exit = update_exit_syscall_state(
-            instruction,
-            merged_exit,
-            exit_families.as_ref(),
-            target,
-        );
+        let next_exit =
+            update_exit_syscall_state(instruction, merged_exit, exit_families.as_ref(), target);
 
         match instruction {
-            Instruction::Call { target: call_target } => {
+            Instruction::Call {
+                target: call_target,
+            } => {
                 if let ControlTarget::Label(target) = call_target {
                     if top_level_labels.contains(target.as_str()) {
                         pending.push_back((index + 1, depth, next_exit));
